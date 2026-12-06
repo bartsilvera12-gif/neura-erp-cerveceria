@@ -57,7 +57,7 @@ export default function MesasPorCobrarCaja() {
   // Sin mesas esperando no hay nada que avisar, y la Caja no gana un cartel vacío.
   if (mesas.length === 0) return null;
 
-  const total = mesas.reduce((a, m) => a + (Number(m.total) || 0), 0);
+  const total = mesas.reduce((a, m) => a + (Number(m.pendiente ?? m.total) || 0), 0);
   const masVieja = mesas.reduce(
     (peor, m) => Math.max(peor, minutosDesde(m.espera_desde)),
     0

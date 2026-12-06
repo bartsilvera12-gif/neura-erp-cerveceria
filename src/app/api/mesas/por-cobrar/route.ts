@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const mesas = ordenarCobro(
       filas
         .filter(({ mesa }) => mesa.items.length > 0)
-        .map(({ mesa, metadata }) => aMesaCobro({ ...mesa, metadata }))
+        .map(({ mesa, metadata }) => aMesaCobro({ ...mesa, itemsCompletos: mesa.items, metadata }))
     );
     return NextResponse.json(successResponse({ mesas, totales: totalesCobro(mesas) }));
   } catch (err) {

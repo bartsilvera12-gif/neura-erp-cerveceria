@@ -29,6 +29,11 @@ export type ItemMesa = {
   ronda: number;
   /** Para este plato/trago en particular ("sin hielo"). */
   observacion?: string | null;
+  /**
+   * Quién consumió esto ("Persona 1", "JUAN"). Vacío = sin asignar. Con más de
+   * uno, el ítem es compartido y se reparte en partes iguales entre ellos.
+   */
+  comensales?: string[];
 };
 
 export type ItemNuevo = {
@@ -38,7 +43,19 @@ export type ItemNuevo = {
   cantidad: number;
   precio_venta: number;
   observacion?: string | null;
+  comensales?: string[];
 };
+
+/** Normaliza una lista de comensales: sin vacíos, sin repetidos, nombres cortos. */
+export function normalizarComensales(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const r of raw) {
+    const n = String(r ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
+    if (n && !out.some((x) => x.toLowerCase() === n.toLowerCase())) out.push(n);
+  }
+  return out;
+}
 
 function num(v: unknown): number {
   const n = typeof v === "number" ? v : Number(v);
@@ -67,6 +84,7 @@ export function leerItems(raw: unknown): ItemMesa[] {
       total_linea: o.total_linea != null ? num(o.total_linea) : cantidad * precio,
       ronda: Number.isInteger(o.ronda) && num(o.ronda) >= 1 ? num(o.ronda) : 1,
       observacion: typeof o.observacion === "string" && o.observacion.trim() !== "" ? o.observacion.trim() : null,
+      comensales: normalizarComensales(o.comensales),
     });
   }
   return items;
@@ -130,9 +148,176 @@ export function agregarRonda(itemsActuales: ItemMesa[], nuevos: ItemNuevo[]): Re
       ronda,
       observacion:
         typeof n.observacion === "string" && n.observacion.trim() !== "" ? n.observacion.trim() : null,
+      comensales: normalizarComensales(n.comensales),
     });
   }
   return { ok: true, items: [...itemsActuales, ...agregados], ronda };
+}
+
+/** Asigna (o reasigna) los comensales de una línea. No toca stock ni rondas. */
+export function asignarComensales(
+  items: ItemMesa[],
+  indice: number,
+  comensales: unknown
+): { ok: true; items: ItemMesa[] } | { ok: false; error: string } {
+  if (!Number.isInteger(indice) || indice < 0 || indice >= items.length) {
+    return { ok: false, error: "Esa línea no existe." };
+  }
+  const nombres = normalizarComensales(comensales);
+  return { ok: true, items: items.map((it, i) => (i === indice ? { ...it, comensales: nombres } : it)) };
+}
+
+/**
+ * COBRO POR PARTES
+ * Una "parte" es lo que paga una persona, con su propia venta. Se identifica con
+ * una clave que se guarda en la metadata del pedido al cobrarla:
+ *   · `c:Persona 1` → lo asignado a ese comensal (`c:` solo = sin asignar).
+ *   · `i:2/3`       → la parte 2 de 3 iguales.
+ */
+export type LineaParte = {
+  producto_id: string;
+  producto_nombre: string;
+  sku: string | null;
+  cantidad: number;
+  precio_venta: number;
+  total_linea: number;
+};
+
+export type ParteCuenta = { clave: string; etiqueta: string; total: number };
+
+export const SIN_ASIGNAR = "Sin asignar";
+
+/** Reparte `total` en `n` partes que suman exacto: el resto va a las primeras. */
+function repartir(total: number, n: number, k: number): number {
+  const base = Math.floor(total / n);
+  const resto = total - base * n;
+  return base + (k <= resto ? 1 : 0);
+}
+
+function redondear4(v: number): number {
+  return Math.round(v * 10000) / 10000;
+}
+
+function lineaDe(it: ItemMesa, total: number, fraccion: number): LineaParte {
+  const cantidad = redondear4(it.cantidad * fraccion);
+  return {
+    producto_id: it.producto_id,
+    producto_nombre: it.producto_nombre,
+    sku: it.sku,
+    cantidad,
+    precio_venta: cantidad > 0 ? total / cantidad : 0,
+    total_linea: total,
+  };
+}
+
+/** Nombres de comensales usados en la cuenta, en el orden en que aparecen. */
+export function comensalesDeItems(items: ItemMesa[]): string[] {
+  const out: string[] = [];
+  for (const it of items) for (const c of it.comensales ?? []) if (!out.includes(c)) out.push(c);
+  return out;
+}
+
+/** Líneas y total que le tocan a un comensal (`nombre` "" = sin asignar). */
+export function lineasDeComensal(items: ItemMesa[], nombre: string): LineaParte[] {
+  const out: LineaParte[] = [];
+  for (const it of items) {
+    const cs = it.comensales ?? [];
+    if (nombre === "") {
+      if (cs.length === 0 && it.cantidad > 0) out.push(lineaDe(it, it.total_linea, 1));
+      continue;
+    }
+    const pos = cs.indexOf(nombre);
+    if (pos < 0) continue;
+    const total = repartir(it.total_linea, cs.length, pos + 1);
+    out.push(lineaDe(it, total, 1 / cs.length));
+  }
+  return out;
+}
+
+export function lineasDeParteIgual(items: ItemMesa[], k: number, n: number): LineaParte[] {
+  return items
+    .filter((it) => it.cantidad > 0)
+    .map((it) => lineaDe(it, repartir(it.total_linea, n, k), 1 / n));
+}
+
+export function totalLineas(l: LineaParte[]): number {
+  return l.reduce((a, x) => a + x.total_linea, 0);
+}
+
+export function esClaveParte(clave: string): boolean {
+  return /^c:/.test(clave) || /^i:\d+\/\d+$/.test(clave);
+}
+
+/** Las líneas de una parte, o null si la clave no es válida para esta cuenta. */
+export function lineasDeParte(items: ItemMesa[], clave: string): LineaParte[] | null {
+  const m = /^i:(\d+)\/(\d+)$/.exec(clave);
+  if (m) {
+    const k = Number(m[1]);
+    const n = Number(m[2]);
+    if (n < 2 || n > 30 || k < 1 || k > n) return null;
+    return lineasDeParteIgual(items, k, n);
+  }
+  if (clave.startsWith("c:")) {
+    const nombre = clave.slice(2);
+    const l = lineasDeComensal(items, nombre);
+    return l.length > 0 ? l : null;
+  }
+  return null;
+}
+
+/** Todas las partes de la cuenta según el modo (por comensal o iguales). */
+export function partesDeCuenta(items: ItemMesa[], modo: "comensales" | "iguales", partes?: number): ParteCuenta[] {
+  if (modo === "iguales") {
+    const n = Math.min(30, Math.max(2, Math.floor(partes ?? 2)));
+    return Array.from({ length: n }, (_, i) => ({
+      clave: `i:${i + 1}/${n}`,
+      etiqueta: `Parte ${i + 1} de ${n}`,
+      total: totalLineas(lineasDeParteIgual(items, i + 1, n)),
+    }));
+  }
+  const nombres = comensalesDeItems(items);
+  const res: ParteCuenta[] = nombres.map((n) => ({
+    clave: `c:${n}`,
+    etiqueta: n,
+    total: totalLineas(lineasDeComensal(items, n)),
+  }));
+  const sin = lineasDeComensal(items, "");
+  if (sin.length > 0) res.push({ clave: "c:", etiqueta: SIN_ASIGNAR, total: totalLineas(sin) });
+  return res;
+}
+
+export type CobroParcial = {
+  clave: string;
+  venta_id: string;
+  venta_numero: string;
+  total: number;
+  at: string;
+};
+
+export type DivisionMesa = { modo: "comensales" | "iguales"; partes?: number };
+
+export function leerCobrosParciales(meta: Record<string, unknown>): CobroParcial[] {
+  const raw = meta.cobros_parciales;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((r): r is Record<string, unknown> => r != null && typeof r === "object")
+    .map((r) => ({
+      clave: String(r.clave ?? ""),
+      venta_id: String(r.venta_id ?? ""),
+      venta_numero: String(r.venta_numero ?? ""),
+      total: num(r.total),
+      at: String(r.at ?? ""),
+    }))
+    .filter((r) => r.clave !== "" || r.venta_id !== "");
+}
+
+export function leerDivision(meta: Record<string, unknown>): DivisionMesa | null {
+  const d = meta.division;
+  if (d == null || typeof d !== "object") return null;
+  const o = d as Record<string, unknown>;
+  if (o.modo === "iguales") return { modo: "iguales", partes: Math.min(30, Math.max(2, Math.floor(num(o.partes)) || 2)) };
+  if (o.modo === "comensales") return { modo: "comensales" };
+  return null;
 }
 
 /**

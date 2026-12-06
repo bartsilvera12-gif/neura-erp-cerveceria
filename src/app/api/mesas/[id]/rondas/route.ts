@@ -4,7 +4,7 @@ import { successResponse, errorResponse } from "@/lib/api/response";
 import { API_ERRORS } from "@/lib/api/errors";
 import { exigirSucursal, respuestaSucursalNoAsignada } from "@/lib/sucursales/filtro";
 import { guardarItems, leerMesa } from "@/lib/mesas/server/mesas-pg";
-import { agregarRonda, itemsDeRonda, type ItemNuevo } from "@/lib/mesas/mesas-domain";
+import { agregarRonda, itemsDeRonda, normalizarComensales, type ItemNuevo } from "@/lib/mesas/mesas-domain";
 import { descontarRonda } from "@/lib/mesas/server/stock-mesa";
 import { marcarRondaEnMesa } from "@/lib/mesas/server/mesas-pg";
 import { isoLocalPy } from "@/lib/fecha/paraguay";
@@ -85,6 +85,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         cantidad: Number(c.cantidad),
         precio_venta: Number(p.precio_venta) || 0,
         observacion: typeof c.observacion === "string" ? c.observacion : null,
+        comensales: normalizarComensales(c.comensales),
       });
     }
 

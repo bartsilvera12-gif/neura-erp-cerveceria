@@ -50,6 +50,8 @@ export default function PorCobrarPage() {
   const [error, setError] = useState<string | null>(null);
   const [tocando, setTocando] = useState<string | null>(null);
   const [ahora, setAhora] = useState(() => Date.now());
+  /** Cantidad de partes iguales que se está tipeando, por mesa. */
+  const [partesIguales, setPartesIguales] = useState<Record<string, string>>({});
 
   const cargar = useCallback(async () => {
     try {
@@ -117,6 +119,51 @@ export default function PorCobrarPage() {
         return;
       }
       router.push(`/ventas/nueva?pedido_id=${encodeURIComponent(m.id)}`);
+    } finally {
+      setTocando(null);
+    }
+  }
+
+  /**
+   * Divide la cuenta para cobrarla por partes (por comensal o en partes
+   * iguales). Una mesa abierta se cierra primero, igual que al cobrar entera.
+   */
+  async function dividir(m: MesaCobro, modo: "comensales" | "iguales", partes?: number) {
+    if (modo === "iguales" && !(Number(partes) >= 2 && Number(partes) <= 30)) {
+      await avisar({ mensaje: "Poné entre 2 y 30 partes.", tono: "peligro" });
+      return;
+    }
+    setTocando(m.id);
+    try {
+      if (m.estado !== "esperando_cobro") {
+        const seguir = await confirmar({
+          titulo: `Cerrar la mesa ${m.mesa} para dividir la cuenta`,
+          mensaje: "La cuenta se cierra y no se le puede agregar nada más.",
+          confirmar: "Cerrar y dividir",
+        });
+        if (!seguir) return;
+        const rc = await fetchWithSupabaseSession(`/api/mesas/${m.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ accion: "cerrar" }),
+        });
+        const jc = await rc.json().catch(() => ({}));
+        if (!rc.ok || !jc?.success) {
+          await avisar({ mensaje: jc?.error ?? "No se pudo cerrar la mesa.", tono: "peligro" });
+          return;
+        }
+      }
+      const res = await fetchWithSupabaseSession(`/api/mesas/${m.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accion: "dividir", modo, partes }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j?.success) {
+        await avisar({ mensaje: j?.error ?? "No se pudo dividir la cuenta.", tono: "peligro" });
+        return;
+      }
+      await cargar();
     } finally {
       setTocando(null);
     }
@@ -229,8 +276,84 @@ export default function PorCobrarPage() {
                 </header>
 
                 <div className="flex-1 space-y-2 px-4 py-3">
-                  <p className="text-2xl font-bold tabular-nums text-slate-900">{fmtGs(m.total)}</p>
+                  <p className="text-2xl font-bold tabular-nums text-slate-900">{fmtGs(m.pendiente)}</p>
+                  {m.pendiente !== m.total && (
+                    <p className="text-[11px] text-slate-500">
+                      Falta cobrar de un total de {fmtGs(m.total)}
+                    </p>
+                  )}
                   {m.resumen && <p className="text-xs text-slate-500">{m.resumen}</p>}
+
+                  {m.partes.length > 0 ? (
+                    <div className="space-y-1.5 rounded-lg border border-slate-200 p-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        Cobro por separado ·{" "}
+                        {m.partes.filter((p) => p.pagada).length}/{m.partes.length} pagas
+                      </p>
+                      {m.partes.map((p) => (
+                        <div key={p.clave} className="flex items-center justify-between gap-2 text-sm">
+                          <span className="min-w-0 truncate text-slate-700">
+                            {p.etiqueta}{" "}
+                            <span className="tabular-nums text-slate-500">{fmtGs(p.total)}</span>
+                          </span>
+                          {p.pagada ? (
+                            <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Pagada
+                              {p.venta_numero ? ` · ${p.venta_numero}` : ""}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                router.push(
+                                  `/ventas/nueva?pedido_id=${encodeURIComponent(m.id)}&parte=${encodeURIComponent(p.clave)}`
+                                )
+                              }
+                              className="shrink-0 rounded-md bg-[#4FAEB2] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#3F8E91]"
+                            >
+                              Cobrar
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 rounded-lg border border-dashed border-slate-300 p-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        Dividir la cuenta
+                      </p>
+                      {m.comensales.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={tocando === m.id}
+                          onClick={() => dividir(m, "comensales")}
+                          className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Cobrar por comensal ({m.comensales.length})
+                        </button>
+                      )}
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={2}
+                          max={30}
+                          inputMode="numeric"
+                          placeholder="Partes"
+                          value={partesIguales[m.id] ?? ""}
+                          onChange={(e) => setPartesIguales((prev) => ({ ...prev, [m.id]: e.target.value }))}
+                          className="w-20 rounded-md border border-slate-200 px-2 py-1 text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={tocando === m.id}
+                          onClick={() => dividir(m, "iguales", Number(partesIguales[m.id]))}
+                          className="flex-1 rounded-md border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Dividir en partes iguales
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <p
                     className={`flex items-center gap-1 text-[11px] ${
                       demorada ? "font-semibold text-red-700" : "text-slate-400"
@@ -250,22 +373,24 @@ export default function PorCobrarPage() {
                 </div>
 
                 <footer className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3">
-                  <button
-                    type="button"
-                    disabled={tocando === m.id}
-                    onClick={() => cobrar(m)}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#4FAEB2] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#3F8E91] disabled:opacity-50"
-                  >
-                    <Receipt className="h-4 w-4" aria-hidden />
-                    {esperando ? "Cobrar" : "Cerrar y cobrar"}
-                  </button>
+                  {m.partes.length === 0 && (
+                    <button
+                      type="button"
+                      disabled={tocando === m.id}
+                      onClick={() => cobrar(m)}
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#4FAEB2] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#3F8E91] disabled:opacity-50"
+                    >
+                      <Receipt className="h-4 w-4" aria-hidden />
+                      {esperando ? "Cobrar todo junto" : "Cerrar y cobrar"}
+                    </button>
+                  )}
                   <Link
                     href={`/ventas/mesas/${m.id}`}
                     className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                   >
                     Ver cuenta
                   </Link>
-                  {esperando && (
+                  {esperando && !m.partes.some((p) => p.pagada) && (
                     <button
                       type="button"
                       disabled={tocando === m.id}

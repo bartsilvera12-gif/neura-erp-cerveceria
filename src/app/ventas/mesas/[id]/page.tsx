@@ -31,8 +31,10 @@ type ItemMesa = {
   total_linea: number;
   ronda: number;
   observacion?: string | null;
+  comensales?: string[];
 };
 type Mesa = {
+  cobros_parciales?: Array<{ clave: string }>;
   id: string;
   mesa: string;
   modalidad: string;
@@ -56,7 +58,12 @@ export default function MesaDetallePage() {
   const [guardando, setGuardando] = useState(false);
 
   // Ronda que se está armando, todavía no mandada.
-  const [pendientes, setPendientes] = useState<Array<{ producto_id: string; nombre: string; cantidad: number }>>([]);
+  const [pendientes, setPendientes] = useState<
+    Array<{ producto_id: string; nombre: string; cantidad: number; comensales: string[] }>
+  >([]);
+  /** Comensales agregados en pantalla que todavía no tienen ningún ítem. */
+  const [extras, setExtras] = useState<string[]>([]);
+  const [nuevoComensal, setNuevoComensal] = useState("");
   /** La carta se abre entera: en el salón se pide mirando, no tipeando. */
   const [pickerAbierto, setPickerAbierto] = useState(false);
 
@@ -88,8 +95,34 @@ export default function MesaDetallePage() {
         copia[i] = { ...copia[i], cantidad: copia[i].cantidad + cantidad };
         return copia;
       }
-      return [...prev, { producto_id: p.id, nombre: p.nombre, cantidad }];
+      return [...prev, { producto_id: p.id, nombre: p.nombre, cantidad, comensales: [] }];
     });
+  }
+
+  function alternar(lista: string[], nombre: string): string[] {
+    return lista.includes(nombre) ? lista.filter((x) => x !== nombre) : [...lista, nombre];
+  }
+
+  function agregarComensal(nombre: string) {
+    const n = nombre.trim().replace(/\s+/g, " ").slice(0, 40);
+    if (!n) return;
+    setExtras((prev) => (prev.some((x) => x.toLowerCase() === n.toLowerCase()) ? prev : [...prev, n]));
+    setNuevoComensal("");
+  }
+
+  /** Asigna una línea ya cargada a uno o varios comensales (compartido = se divide). */
+  async function asignar(indice: number, comensales: string[]) {
+    const res = await fetchWithSupabaseSession(`/api/mesas/${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accion: "asignar_comensales", indice, comensales }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j?.success) {
+      await avisar({ mensaje: j?.error ?? "No se pudo asignar.", tono: "peligro" });
+      return;
+    }
+    await cargar();
   }
 
   /**
@@ -108,7 +141,11 @@ export default function MesaDetallePage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: pendientes.map((p) => ({ producto_id: p.producto_id, cantidad: p.cantidad })),
+          items: pendientes.map((p) => ({
+            producto_id: p.producto_id,
+            cantidad: p.cantidad,
+            comensales: p.comensales,
+          })),
           permitir_sin_stock: permitirSinStock,
         }),
       });
@@ -210,6 +247,20 @@ export default function MesaDetallePage() {
 
   const enCaja = mesa.facturacion_estado === "pendiente_caja";
   const ultimaRonda = mesa.rondas.length > 0 ? mesa.rondas[mesa.rondas.length - 1] : 0;
+  const yaSeCobroAlgo = (mesa.cobros_parciales ?? []).length > 0;
+  const comensales = [
+    ...new Set([
+      ...mesa.items.flatMap((it) => it.comensales ?? []),
+      ...pendientes.flatMap((p) => p.comensales),
+      ...extras,
+    ]),
+  ];
+  const chip = (activo: boolean) =>
+    `rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+      activo
+        ? "border-[#4FAEB2] bg-[#4FAEB2] text-white"
+        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+    }`;
 
   return (
     <div className="space-y-6">
@@ -249,6 +300,51 @@ export default function MesaDetallePage() {
         </p>
       )}
 
+      {/* Comensales: cada ítem se asigna a uno (o a varios, y se divide) para cobrar por separado */}
+      {!yaSeCobroAlgo && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Comensales</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {comensales.map((c) => (
+              <span key={c} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                {c}
+              </span>
+            ))}
+            <input
+              type="text"
+              value={nuevoComensal}
+              onChange={(e) => setNuevoComensal(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  agregarComensal(nuevoComensal);
+                }
+              }}
+              placeholder="Nombre del comensal"
+              className="w-44 rounded-lg border border-slate-200 px-2 py-1 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => agregarComensal(nuevoComensal)}
+              className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Agregar comensal
+            </button>
+            <button
+              type="button"
+              onClick={() => agregarComensal(`Persona ${comensales.length + 1}`)}
+              className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              + Persona {comensales.length + 1}
+            </button>
+          </div>
+          <p className="mt-2 text-[11px] text-slate-400">
+            Tocá un comensal en cada ítem para asignárselo. Si marcás más de uno, el ítem se divide en partes
+            iguales. En Caja → Por cobrar se cobra cada uno por separado.
+          </p>
+        </div>
+      )}
+
       {/* Lo ya pedido, agrupado por ronda */}
       <div className="space-y-3">
         {mesa.rondas.map((nro) => (
@@ -274,6 +370,24 @@ export default function MesaDetallePage() {
                       <strong className="tabular-nums">{it.cantidad}×</strong> {it.producto_nombre}
                       {it.observacion && (
                         <span className="block text-[11px] italic text-slate-500">{it.observacion}</span>
+                      )}
+                      {comensales.length > 0 && (
+                        <span className="mt-1 flex flex-wrap gap-1">
+                          {comensales.map((c) => {
+                            const activo = (it.comensales ?? []).includes(c);
+                            return (
+                              <button
+                                key={c}
+                                type="button"
+                                disabled={yaSeCobroAlgo}
+                                onClick={() => asignar(i, alternar(it.comensales ?? [], c))}
+                                className={chip(activo)}
+                              >
+                                {c}
+                              </button>
+                            );
+                          })}
+                        </span>
                       )}
                     </span>
                     <span className="flex items-center gap-3">
@@ -324,7 +438,27 @@ export default function MesaDetallePage() {
             <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200">
               {pendientes.map((p, i) => (
                 <li key={p.producto_id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                  <span className="text-slate-700">{p.nombre}</span>
+                  <span className="text-slate-700">
+                    {p.nombre}
+                    {comensales.length > 0 && (
+                      <span className="mt-1 flex flex-wrap gap-1">
+                        {comensales.map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() =>
+                              setPendientes((prev) =>
+                                prev.map((x, j) => (j === i ? { ...x, comensales: alternar(x.comensales, c) } : x))
+                              )
+                            }
+                            className={chip(p.comensales.includes(c))}
+                          >
+                            {c}
+                          </button>
+                        ))}
+                      </span>
+                    )}
+                  </span>
                   <span className="flex items-center gap-2">
                     <button
                       type="button"

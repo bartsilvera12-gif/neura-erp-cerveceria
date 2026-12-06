@@ -15,7 +15,14 @@ import { successResponse, errorResponse } from "@/lib/api/response";
 import { API_ERRORS } from "@/lib/api/errors";
 import type { Venta, LineaVenta } from "@/lib/ventas/types";
 import { createServiceRoleClientWithDbSchema } from "@/lib/supabase/empresa-data-schema";
-import { estaFacturado, marcarFacturado } from "@/lib/caja/facturacion";
+import { asMetadataObject, estaFacturado, marcarFacturado } from "@/lib/caja/facturacion";
+import {
+  leerCobrosParciales,
+  leerDivision,
+  leerItems,
+  lineasDeParte,
+  partesDeCuenta,
+} from "@/lib/mesas/mesas-domain";
 import { vincularMovimientosAVenta } from "@/lib/mesas/server/stock-mesa";
 import { asignarLotesAVenta } from "@/lib/produccion/trazabilidad-lote";
 import { resolverCajaParaVenta, CajaError } from "@/lib/caja/server/caja-pg";
@@ -272,10 +279,13 @@ export async function POST(request: NextRequest) {
     // (Se valida ANTES de crear la venta para no descontar stock por un pedido ya facturado.)
     const sbPedido = pedidoId ? createServiceRoleClientWithDbSchema(schema) : null;
     let stockYaDescontado = false;
+    // Cobro por partes de una mesa (un comensal o una parte igual).
+    const parteClave =
+      pedidoId && typeof o.pedido_parte === "string" && o.pedido_parte.trim() !== "" ? o.pedido_parte : null;
     if (pedidoId && sbPedido) {
       const pq = await sbPedido
         .from("proyectos")
-        .select("id, metadata")
+        .select("id, metadata, brief_data")
         .eq("empresa_id", auth.empresa_id)
         .eq("id", pedidoId)
         .maybeSingle();
@@ -290,6 +300,31 @@ export async function POST(request: NextRequest) {
       // venta cobra y factura pero NO vuelve a tocarlo. Sin esto, la mesa
       // descontaría dos veces lo mismo.
       const metaPedido = (pq.data as { metadata?: unknown }).metadata;
+      if (parteClave) {
+        const metaObj = asMetadataObject(metaPedido);
+        const itemsMesa = leerItems(asMetadataObject((pq.data as { brief_data?: unknown }).brief_data).items);
+        if (!lineasDeParte(itemsMesa, parteClave)) {
+          return NextResponse.json(errorResponse("Esa parte no existe en la cuenta de la mesa."), { status: 400 });
+        }
+        const cobros = leerCobrosParciales(metaObj);
+        if (cobros.some((c) => c.clave === parteClave)) {
+          return NextResponse.json(
+            errorResponse(`Esa parte ya se cobró (venta ${cobros.find((c) => c.clave === parteClave)?.venta_numero}).`),
+            { status: 409 }
+          );
+        }
+        const modoParte = parteClave.startsWith("i:") ? "iguales" : "comensales";
+        const division = leerDivision(metaObj);
+        if (division && division.modo !== modoParte) {
+          return NextResponse.json(
+            errorResponse("La mesa se está cobrando de otra forma (por comensal o en partes iguales)."),
+            { status: 409 }
+          );
+        }
+        if (modoParte === "iguales" && division?.partes && parteClave.split("/")[1] !== String(division.partes)) {
+          return NextResponse.json(errorResponse("La cantidad de partes no coincide con la división de la mesa."), { status: 409 });
+        }
+      }
       stockYaDescontado =
         metaPedido != null &&
         typeof metaPedido === "object" &&
@@ -372,7 +407,34 @@ export async function POST(request: NextRequest) {
           .eq("id", pedidoId)
           .maybeSingle();
         const metaActual = (pq.data as { metadata?: unknown } | null)?.metadata;
-        const nuevaMeta = marcarFacturado(metaActual, fechaIso, ventaId, numeroControl);
+        let nuevaMeta: Record<string, unknown> = marcarFacturado(metaActual, fechaIso, ventaId, numeroControl);
+        let mesaCompleta = true;
+        if (parteClave) {
+          // Cobro parcial: se registra la parte y la mesa sigue en Caja hasta
+          // que estén pagas todas.
+          const pb = await sbPedido
+            .from("proyectos")
+            .select("brief_data")
+            .eq("empresa_id", auth.empresa_id)
+            .eq("id", pedidoId)
+            .maybeSingle();
+          const itemsMesa = leerItems(asMetadataObject((pb.data as { brief_data?: unknown } | null)?.brief_data).items);
+          const metaObj = asMetadataObject(metaActual);
+          const modo = parteClave.startsWith("i:") ? "iguales" : "comensales";
+          const nPartes = modo === "iguales" ? Number(parteClave.split("/")[1]) : undefined;
+          const cobros = [
+            ...leerCobrosParciales(metaObj),
+            { clave: parteClave, venta_id: ventaId, venta_numero: numeroControl, total: totalDeclarado, at: fechaIso },
+          ];
+          const todas = partesDeCuenta(itemsMesa, modo, nPartes);
+          mesaCompleta = todas.every((p) => cobros.some((c) => c.clave === p.clave));
+          const base = mesaCompleta ? nuevaMeta : metaObj;
+          nuevaMeta = {
+            ...base,
+            division: modo === "iguales" ? { modo, partes: nPartes } : { modo },
+            cobros_parciales: cobros,
+          };
+        }
         const upd = await sbPedido
           .from("proyectos")
           .update({ metadata: nuevaMeta, last_activity_at: fechaIso, ultimo_movimiento_at: fechaIso })
@@ -383,7 +445,7 @@ export async function POST(request: NextRequest) {
         }
         // Las salidas de stock que dejó cada ronda no tenían venta todavía.
         // Engancharlas acá evita que el kardex quede con salidas huérfanas.
-        if (stockYaDescontado) {
+        if (stockYaDescontado && mesaCompleta) {
           try {
             await vincularMovimientosAVenta(sbPedido, {
               empresaId: auth.empresa_id,

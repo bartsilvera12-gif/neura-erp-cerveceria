@@ -17,7 +17,15 @@
  */
 
 import { estadoDeRonda } from "@/lib/comandas/comandas-domain";
-import { tituloCuenta } from "@/lib/mesas/mesas-domain";
+import {
+  comensalesDeItems,
+  leerCobrosParciales,
+  leerDivision,
+  partesDeCuenta,
+  tituloCuenta,
+  type DivisionMesa,
+  type ItemMesa,
+} from "@/lib/mesas/mesas-domain";
 
 export type EstadoCobro = "esperando_cobro" | "abierta";
 
@@ -42,6 +50,23 @@ export type MesaCobro = {
   resumen: string;
   /** "Mesa 7" o "Para llevar · JUAN": cómo se llama esta cuenta. */
   titulo: string;
+  /** Comensales con ítems asignados (para ofrecer cobrar por separado). */
+  comensales: string[];
+  /** Cómo se está dividiendo la cuenta, si se eligió. */
+  division: DivisionMesa | null;
+  /** Cada parte con su cobro; vacío si la mesa se cobra entera. */
+  partes: ParteCobro[];
+  /** Lo que falta cobrar (igual al total si no se cobró ninguna parte). */
+  pendiente: number;
+};
+
+export type ParteCobro = {
+  clave: string;
+  etiqueta: string;
+  total: number;
+  pagada: boolean;
+  venta_id: string | null;
+  venta_numero: string | null;
 };
 
 function num(v: unknown): number {
@@ -76,10 +101,31 @@ export function aMesaCobro(entrada: {
   total: number;
   rondas: number[];
   items: ItemResumen[];
+  /** Los ítems completos de la cuenta, para poder armar las partes. */
+  itemsCompletos?: ItemMesa[];
   abierta_at: string;
   facturacion_estado: string | null;
   metadata: Record<string, unknown>;
 }): MesaCobro {
+  const completos = entrada.itemsCompletos ?? [];
+  const cobros = leerCobrosParciales(entrada.metadata);
+  const division = leerDivision(entrada.metadata);
+  const partes: ParteCobro[] = division
+    ? partesDeCuenta(completos, division.modo, division.partes).map((p) => {
+        const c = cobros.find((x) => x.clave === p.clave);
+        return {
+          clave: p.clave,
+          etiqueta: p.etiqueta,
+          total: p.total,
+          pagada: !!c,
+          venta_id: c?.venta_id || null,
+          venta_numero: c?.venta_numero || null,
+        };
+      })
+    : [];
+  const pendiente = partes.length > 0
+    ? partes.filter((p) => !p.pagada).reduce((a, p) => a + p.total, 0)
+    : num(entrada.total);
   const esperando = entrada.facturacion_estado === "pendiente_caja";
   const cerradaAt =
     typeof entrada.metadata.mesa_cerrada_at === "string" && entrada.metadata.mesa_cerrada_at
@@ -101,6 +147,10 @@ export function aMesaCobro(entrada: {
     titulo: tituloCuenta(entrada.modalidad, entrada.mesa),
     sin_entregar: rondasSinEntregar(entrada.rondas, entrada.metadata.rondas_estado),
     resumen: resumenItems(entrada.items),
+    comensales: comensalesDeItems(completos),
+    division,
+    partes,
+    pendiente,
   };
 }
 
@@ -131,10 +181,10 @@ export function totalesCobro(mesas: MesaCobro[]): {
   for (const m of mesas) {
     if (m.estado === "esperando_cobro") {
       esperando += 1;
-      montoEsperando += m.total;
+      montoEsperando += m.pendiente;
     } else {
       abiertas += 1;
-      montoAbierto += m.total;
+      montoAbierto += m.pendiente;
     }
   }
   return {

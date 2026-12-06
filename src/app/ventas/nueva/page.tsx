@@ -317,6 +317,8 @@ export default function NuevaVentaPage() {
 
   // Facturación de un pedido enviado a Caja (?pedido_id=...). Precarga items + cliente.
   const [pedidoId, setPedidoId] = useState<string | null>(null);
+  // Cobro de una parte de la mesa (un comensal o una parte igual): ?parte=c:Persona 1
+  const [pedidoParte, setPedidoParte] = useState<string | null>(null);
   const [pedidoNumero, setPedidoNumero] = useState<string | null>(null);
   /**
    * El pedido ya tiene venta.
@@ -489,19 +491,29 @@ export default function NuevaVentaPage() {
   useEffect(() => {
     let cancelled = false;
     let pid: string | null = null;
+    let parte: string | null = null;
     try {
-      pid = new URLSearchParams(window.location.search).get("pedido_id");
+      const qs = new URLSearchParams(window.location.search);
+      pid = qs.get("pedido_id");
+      parte = qs.get("parte");
     } catch { pid = null; }
     if (!pid) return;
     setPedidoId(pid);
+    if (parte) setPedidoParte(parte);
     (async () => {
       try {
-        const [res, prodList] = await Promise.all([
+        const [res, prodList, resParte] = await Promise.all([
           fetch(`/api/proyectos/${pid}`, { credentials: "include", cache: "no-store" }),
           getProductos().catch(() => [] as Producto[]),
+          parte
+            ? fetch(`/api/mesas/${pid}/parte?clave=${encodeURIComponent(parte)}`, { credentials: "include", cache: "no-store" })
+            : Promise.resolve(null),
         ]);
         const j = await res.json();
         if (cancelled || !j?.success || !j.data?.proyecto) return;
+        const jParte = resParte ? await resParte.json().catch(() => null) : null;
+        const lineasParte: Record<string, unknown>[] | null =
+          jParte?.success && Array.isArray(jParte.data?.lineas) ? jParte.data.lineas : null;
         // El pedido en caja NO guarda el IVA por ítem (brief_data.items solo trae
         // producto_id/cantidad/precio). Recuperamos el tipo_iva REAL de cada
         // producto para no forzar 10% al facturar (bug: productos 5%/exenta como
@@ -514,7 +526,16 @@ export default function NuevaVentaPage() {
           ? (p.brief_data as Record<string, unknown>) : {};
         const meta = (p.metadata && typeof p.metadata === "object" && !Array.isArray(p.metadata))
           ? (p.metadata as Record<string, unknown>) : {};
-        if (meta.facturacion_estado === "facturado") {
+        if (parte) {
+          // Cobro por partes: sólo se bloquea si ESTA parte ya se cobró.
+          const pagada = jParte?.data?.pagada as { venta_id?: string; venta_numero?: string } | null | undefined;
+          if (pagada || meta.facturacion_estado === "facturado") {
+            setPedidoFacturado({
+              venta_id: pagada?.venta_id || (typeof meta.venta_id === "string" ? meta.venta_id : null),
+              numero: pagada?.venta_numero || (typeof meta.venta_numero === "string" ? meta.venta_numero : null),
+            });
+          }
+        } else if (meta.facturacion_estado === "facturado") {
           setPedidoFacturado({
             venta_id: typeof meta.venta_id === "string" ? meta.venta_id : null,
             numero: typeof meta.venta_numero === "string" ? meta.venta_numero : null,
@@ -525,7 +546,7 @@ export default function NuevaVentaPage() {
           (typeof brief.numero_presupuesto === "string" && brief.numero_presupuesto) ||
           (typeof meta.numero_presupuesto === "string" && meta.numero_presupuesto) || null
         );
-        const itemsRaw = Array.isArray(brief.items) ? (brief.items as Record<string, unknown>[]) : [];
+        const itemsRaw = lineasParte ?? (Array.isArray(brief.items) ? (brief.items as Record<string, unknown>[]) : []);
         const lineas: LineaVenta[] = itemsRaw
           .filter((it) => it.producto_id && (Number(it.cantidad) || 0) > 0)
           .map((it) => {
@@ -539,7 +560,9 @@ export default function NuevaVentaPage() {
                 ? ivaGuardado
                 : ivaPorProducto.get(String(it.producto_id)) ?? "10%";
             // IVA incluido: total de línea = precio × cantidad; IVA desglosado desde adentro.
-            const totalLinea = cantidad * precio;
+            // En una parte de la mesa la cantidad puede ser fraccionaria: el total de
+            // la línea es el que ya viene repartido, redondeado a guaraníes.
+            const totalLinea = lineasParte ? Math.round(cantidad * precio) : cantidad * precio;
             const montoIva = calcIva(iva, totalLinea);
             const subtotal = totalLinea - montoIva;
             return {
@@ -951,7 +974,7 @@ export default function NuevaVentaPage() {
               : null,
           observacion: pagoObservacion.trim() || null,
         },
-        { permitirSinStock, pedidoId, cajaId: cajaVentaId }
+        { permitirSinStock, pedidoId, cajaId: cajaVentaId, pedidoParte }
       );
 
       if (!resultado.success) {
@@ -1038,6 +1061,7 @@ export default function NuevaVentaPage() {
   function reiniciarVenta() {
     if (pedidoId) {
       setPedidoId(null);
+      setPedidoParte(null);
       setPedidoNumero(null);
       setPedidoFacturado(null);
       setClienteId("");
@@ -1045,6 +1069,7 @@ export default function NuevaVentaPage() {
       try {
         const url = new URL(window.location.href);
         url.searchParams.delete("pedido_id");
+        url.searchParams.delete("parte");
         window.history.replaceState(null, "", url.pathname + url.search);
       } catch {
         /* Sin History API la pantalla igual queda limpia en memoria. */
@@ -1108,7 +1133,9 @@ export default function NuevaVentaPage() {
       {pedidoId && !pedidoFacturado && (
         <div className="rounded-lg border border-[#4FAEB2]/40 bg-[#4FAEB2]/[0.08] px-4 py-3 text-sm text-slate-700">
           <span className="font-semibold text-[#3F8E91]">Estás facturando un pedido{pedidoNumero ? ` (${pedidoNumero})` : ""}.</span>{" "}
-          La venta se generará al confirmar y el pedido quedará marcado como facturado. Podés ajustar items, precios y método de pago.
+          {pedidoParte
+            ? "Estás cobrando solo una parte de la mesa: esta venta lleva únicamente lo de esa persona. La mesa se libera cuando se cobren todas las partes. Podés elegir el método de pago de esta parte."
+            : "La venta se generará al confirmar y el pedido quedará marcado como facturado. Podés ajustar items, precios y método de pago."}
         </div>
       )}
 
