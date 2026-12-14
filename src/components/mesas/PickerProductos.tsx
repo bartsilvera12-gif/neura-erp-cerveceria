@@ -41,8 +41,9 @@ export default function PickerProductos({
   abierto: boolean;
   onCerrar: () => void;
   /** Suma el producto a la ronda que se está armando. */
-  onAgregar: (p: ProductoMesa, cantidad: number) => void;
+  onAgregar: (p: ProductoMesa, cantidad: number, cortesia: boolean) => void;
 }) {
+  const [cortesia, setCortesia] = useState(false);
   const [productos, setProductos] = useState<ProductoMesa[]>([]);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,8 +99,8 @@ export default function PickerProductos({
       setTimeout(() => setAviso(null), 2500);
       return;
     }
-    onAgregar(p, 1);
-    setAviso(`${p.nombre} agregado`);
+    onAgregar(p, 1, cortesia);
+    setAviso(cortesia ? `${p.nombre} agregado como regalo` : `${p.nombre} agregado`);
     setTimeout(() => setAviso(null), 1200);
   }
 
@@ -134,6 +135,18 @@ export default function PickerProductos({
               className="w-full rounded-lg border border-slate-200 py-2.5 pl-9 pr-3 text-base outline-none focus:ring-2 focus:ring-[#4FAEB2]"
             />
           </div>
+          <label className="mb-3 flex cursor-pointer items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
+            <input
+              type="checkbox"
+              checked={cortesia}
+              onChange={(e) => setCortesia(e.target.checked)}
+              className="h-4 w-4"
+            />
+            Regalo / Sin costo
+            <span className="text-xs font-normal text-amber-700">
+              (los productos que toques quedan en Gs. 0, no se cobran y descuentan stock)
+            </span>
+          </label>
           <div className="flex flex-wrap gap-2">
             <Chip activo={categoria === TODAS} onClick={() => setCategoria(TODAS)}>
               Todas
@@ -194,7 +207,9 @@ export default function PickerProductos({
                     </div>
                     <div className="p-2">
                       <p className="line-clamp-2 text-sm font-medium text-slate-800">{p.nombre}</p>
-                      <p className="mt-0.5 text-sm font-bold text-[#3F8E91]">{fmtGs(p.precio_venta)}</p>
+                      <p className="mt-0.5 text-sm font-bold text-[#3F8E91]">
+                        {cortesia ? "Gs. 0 (regalo)" : fmtGs(p.precio_venta)}
+                      </p>
                       {p.controla_stock ? (
                         <p
                           className={`mt-0.5 text-[11px] font-medium ${

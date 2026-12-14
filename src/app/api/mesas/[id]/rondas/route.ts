@@ -86,6 +86,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         precio_venta: Number(p.precio_venta) || 0,
         observacion: typeof c.observacion === "string" ? c.observacion : null,
         comensales: normalizarComensales(c.comensales),
+        cortesia: c.cortesia === true,
       });
     }
 

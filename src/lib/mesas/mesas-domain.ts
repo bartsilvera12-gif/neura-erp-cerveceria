@@ -34,6 +34,8 @@ export type ItemMesa = {
    * uno, el ítem es compartido y se reparte en partes iguales entre ellos.
    */
   comensales?: string[];
+  /** Regalo / sin costo: figura en la mesa a Gs. 0, baja stock y no se cobra. */
+  cortesia?: boolean;
 };
 
 export type ItemNuevo = {
@@ -44,6 +46,7 @@ export type ItemNuevo = {
   precio_venta: number;
   observacion?: string | null;
   comensales?: string[];
+  cortesia?: boolean;
 };
 
 /** Normaliza una lista de comensales: sin vacíos, sin repetidos, nombres cortos. */
@@ -85,6 +88,7 @@ export function leerItems(raw: unknown): ItemMesa[] {
       ronda: Number.isInteger(o.ronda) && num(o.ronda) >= 1 ? num(o.ronda) : 1,
       observacion: typeof o.observacion === "string" && o.observacion.trim() !== "" ? o.observacion.trim() : null,
       comensales: normalizarComensales(o.comensales),
+      ...(o.cortesia === true ? { cortesia: true } : {}),
     });
   }
   return items;
@@ -134,7 +138,8 @@ export function agregarRonda(itemsActuales: ItemMesa[], nuevos: ItemNuevo[]): Re
     if (!(cantidad > 0)) {
       return { ok: false, error: `La cantidad de ${n.producto_nombre || "un producto"} debe ser mayor a 0.` };
     }
-    const precio = num(n.precio_venta);
+    const esCortesia = n.cortesia === true;
+    const precio = esCortesia ? 0 : num(n.precio_venta);
     if (precio < 0) {
       return { ok: false, error: `El precio de ${n.producto_nombre || "un producto"} no puede ser negativo.` };
     }
@@ -149,6 +154,7 @@ export function agregarRonda(itemsActuales: ItemMesa[], nuevos: ItemNuevo[]): Re
       observacion:
         typeof n.observacion === "string" && n.observacion.trim() !== "" ? n.observacion.trim() : null,
       comensales: normalizarComensales(n.comensales),
+      ...(esCortesia ? { cortesia: true } : {}),
     });
   }
   return { ok: true, items: [...itemsActuales, ...agregados], ronda };

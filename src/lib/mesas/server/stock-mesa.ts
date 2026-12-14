@@ -74,13 +74,45 @@ export async function descontarRonda(
   }
   if (cantidadPorProducto.size === 0) return { ok: true, faltantes: [] };
 
-  const consumo = await calcularConsumo(sb, args.empresaId, args.sucursalId, cantidadPorProducto);
-  if (consumo.faltantes.length > 0 && !args.permitirSinStock) {
-    return { ok: false, faltantes: consumo.faltantes };
+  // Se controla el faltante con TODO junto (cobrado + cortesía)...
+  const consumoTotal = await calcularConsumo(sb, args.empresaId, args.sucursalId, cantidadPorProducto);
+  if (consumoTotal.faltantes.length > 0 && !args.permitirSinStock) {
+    return { ok: false, faltantes: consumoTotal.faltantes };
   }
 
+  // ...y se descuenta por separado, para que lo regalado quede marcado como
+  // cortesía en el kardex.
+  const grupos: Array<{ cortesia: boolean; items: ItemMesa[] }> = [
+    { cortesia: false, items: args.items.filter((i) => !i.cortesia) },
+    { cortesia: true, items: args.items.filter((i) => i.cortesia) },
+  ];
+  for (const g of grupos) {
+    if (g.items.length === 0) continue;
+    const cant = new Map<string, number>();
+    for (const it of g.items) cant.set(it.producto_id, (cant.get(it.producto_id) ?? 0) + it.cantidad);
+    const consumo = await calcularConsumo(sb, args.empresaId, args.sucursalId, cant);
+    await escribirSalidas(sb, args, consumo, cant, g.cortesia);
+  }
+  return { ok: true, faltantes: [] };
+}
+
+async function escribirSalidas(
+  sb: AppSupabaseClient,
+  args: {
+    empresaId: string;
+    sucursalId: string;
+    mesa: string;
+    mesaId: string;
+    ronda: number;
+    createdBy?: string | null;
+    usuarioNombre?: string | null;
+  },
+  consumo: Awaited<ReturnType<typeof calcularConsumo>>,
+  cantidadPorProducto: Map<string, number>,
+  cortesia: boolean
+): Promise<void> {
   const fecha = new Date().toISOString();
-  const referencia = referenciaRonda(args.mesa, args.ronda, args.mesaId);
+  const referencia = referenciaRonda(args.mesa, args.ronda, args.mesaId) + (cortesia ? " · CORTESÍA" : "");
 
   for (const s of salidasDeConsumo(consumo, cantidadPorProducto)) {
     // El stock nunca queda negativo: si se sirvió sin stock, queda en 0 y la
@@ -110,8 +142,6 @@ export async function descontarRonda(
     });
     if (mov.error) throw new Error(mov.error.message);
   }
-
-  return { ok: true, faltantes: [] };
 }
 
 /**
@@ -136,7 +166,7 @@ export async function devolverItem(
   const consumo = await calcularConsumo(sb, args.empresaId, args.sucursalId, cantidadPorProducto);
 
   const fecha = new Date().toISOString();
-  const referencia = `${referenciaRonda(args.mesa, args.item.ronda, args.mesaId)} · devolución`;
+  const referencia = `${referenciaRonda(args.mesa, args.item.ronda, args.mesaId)}${args.item.cortesia ? " · CORTESÍA" : ""} · devolución`;
 
   for (const s of salidasDeConsumo(consumo, cantidadPorProducto)) {
     const upd = await sb

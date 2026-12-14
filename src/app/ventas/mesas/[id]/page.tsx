@@ -32,6 +32,7 @@ type ItemMesa = {
   ronda: number;
   observacion?: string | null;
   comensales?: string[];
+  cortesia?: boolean;
 };
 type Mesa = {
   cobros_parciales?: Array<{ clave: string }>;
@@ -59,7 +60,7 @@ export default function MesaDetallePage() {
 
   // Ronda que se está armando, todavía no mandada.
   const [pendientes, setPendientes] = useState<
-    Array<{ producto_id: string; nombre: string; cantidad: number; comensales: string[] }>
+    Array<{ producto_id: string; nombre: string; cantidad: number; comensales: string[]; cortesia: boolean }>
   >([]);
   /** Comensales agregados en pantalla que todavía no tienen ningún ítem. */
   const [extras, setExtras] = useState<string[]>([]);
@@ -87,15 +88,15 @@ export default function MesaDetallePage() {
   useEffect(() => { cargar(); }, [cargar]);
 
   /** Tocar el mismo producto dos veces suma cantidad, no agrega otra línea. */
-  function agregarPendiente(p: ProductoMesa, cantidad = 1) {
+  function agregarPendiente(p: ProductoMesa, cantidad = 1, cortesia = false) {
     setPendientes((prev) => {
-      const i = prev.findIndex((x) => x.producto_id === p.id);
+      const i = prev.findIndex((x) => x.producto_id === p.id && x.cortesia === cortesia);
       if (i >= 0) {
         const copia = [...prev];
         copia[i] = { ...copia[i], cantidad: copia[i].cantidad + cantidad };
         return copia;
       }
-      return [...prev, { producto_id: p.id, nombre: p.nombre, cantidad, comensales: [] }];
+      return [...prev, { producto_id: p.id, nombre: p.nombre, cantidad, comensales: [], cortesia }];
     });
   }
 
@@ -145,6 +146,7 @@ export default function MesaDetallePage() {
             producto_id: p.producto_id,
             cantidad: p.cantidad,
             comensales: p.comensales,
+            cortesia: p.cortesia,
           })),
           permitir_sin_stock: permitirSinStock,
         }),
@@ -368,6 +370,11 @@ export default function MesaDetallePage() {
                   <li key={`${nro}-${i}`} className="flex items-center justify-between gap-2 px-4 py-2 text-sm">
                     <span className="text-slate-700">
                       <strong className="tabular-nums">{it.cantidad}×</strong> {it.producto_nombre}
+                      {it.cortesia && (
+                        <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                          Regalo / Sin costo
+                        </span>
+                      )}
                       {it.observacion && (
                         <span className="block text-[11px] italic text-slate-500">{it.observacion}</span>
                       )}
@@ -437,9 +444,14 @@ export default function MesaDetallePage() {
           {pendientes.length > 0 && (
             <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200">
               {pendientes.map((p, i) => (
-                <li key={p.producto_id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                <li key={`${p.producto_id}-${p.cortesia ? "c" : "n"}`} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
                   <span className="text-slate-700">
                     {p.nombre}
+                    {p.cortesia && (
+                      <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        Regalo / Sin costo
+                      </span>
+                    )}
                     {comensales.length > 0 && (
                       <span className="mt-1 flex flex-wrap gap-1">
                         {comensales.map((c) => (
@@ -509,7 +521,7 @@ export default function MesaDetallePage() {
       <PickerProductos
         abierto={pickerAbierto}
         onCerrar={() => setPickerAbierto(false)}
-        onAgregar={(p, cantidad) => agregarPendiente(p, cantidad)}
+        onAgregar={(p, cantidad, cortesia) => agregarPendiente(p, cantidad, cortesia)}
       />
     </div>
   );
