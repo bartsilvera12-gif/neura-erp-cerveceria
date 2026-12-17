@@ -1987,7 +1987,15 @@ export default function ClienteDetailPage() {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <SectionTitle>Facturas del cliente</SectionTitle>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`/api/clientes/${id}/estado-cuenta/pdf?auto=1`}
+                    target="_blank"
+                    rel="noopener"
+                    className="text-sm font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 px-3 py-1.5 rounded-lg"
+                  >
+                    Descargar estado de cuenta
+                  </a>
                   <button
                     type="button"
                     onClick={() => {
