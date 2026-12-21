@@ -65,6 +65,8 @@ export default function MesaDetallePage() {
   /** Comensales agregados en pantalla que todavía no tienen ningún ítem. */
   const [extras, setExtras] = useState<string[]>([]);
   const [nuevoComensal, setNuevoComensal] = useState("");
+  /** Comensal elegido: lo que se cargue de la carta queda a su nombre hasta cambiarlo. */
+  const [comensalActivo, setComensalActivo] = useState<string | null>(null);
   /** La carta se abre entera: en el salón se pide mirando, no tipeando. */
   const [pickerAbierto, setPickerAbierto] = useState(false);
 
@@ -89,14 +91,23 @@ export default function MesaDetallePage() {
 
   /** Tocar el mismo producto dos veces suma cantidad, no agrega otra línea. */
   function agregarPendiente(p: ProductoMesa, cantidad = 1, cortesia = false) {
+    // Si hay un comensal elegido, todo lo que se carga queda a su nombre.
+    const asignados = comensalActivo ? [comensalActivo] : [];
+    const clave = asignados.join("|").toLowerCase();
     setPendientes((prev) => {
-      const i = prev.findIndex((x) => x.producto_id === p.id && x.cortesia === cortesia);
+      // Solo se suma si es el mismo producto Y el mismo comensal: dos personas no se juntan.
+      const i = prev.findIndex(
+        (x) =>
+          x.producto_id === p.id &&
+          x.cortesia === cortesia &&
+          (comensalActivo ? x.comensales.join("|").toLowerCase() === clave : true)
+      );
       if (i >= 0) {
         const copia = [...prev];
         copia[i] = { ...copia[i], cantidad: copia[i].cantidad + cantidad };
         return copia;
       }
-      return [...prev, { producto_id: p.id, nombre: p.nombre, cantidad, comensales: [], cortesia }];
+      return [...prev, { producto_id: p.id, nombre: p.nombre, cantidad, comensales: asignados, cortesia }];
     });
   }
 
@@ -108,6 +119,7 @@ export default function MesaDetallePage() {
     const n = nombre.trim().replace(/\s+/g, " ").slice(0, 40);
     if (!n) return;
     setExtras((prev) => (prev.some((x) => x.toLowerCase() === n.toLowerCase()) ? prev : [...prev, n]));
+    setComensalActivo(n);
     setNuevoComensal("");
   }
 
@@ -308,9 +320,16 @@ export default function MesaDetallePage() {
           <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Comensales</h2>
           <div className="flex flex-wrap items-center gap-2">
             {comensales.map((c) => (
-              <span key={c} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+              <button
+                key={c}
+                type="button"
+                onClick={() => setComensalActivo(comensalActivo === c ? null : c)}
+                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                  comensalActivo === c ? "bg-[#4FAEB2] text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
                 {c}
-              </span>
+              </button>
             ))}
             <input
               type="text"
@@ -341,7 +360,8 @@ export default function MesaDetallePage() {
             </button>
           </div>
           <p className="mt-2 text-[11px] text-slate-400">
-            Tocá un comensal en cada ítem para asignárselo. Si marcás más de uno, el ítem se divide en partes
+            Elegí un comensal arriba y lo que cargues de la carta queda a su nombre (tocalo de nuevo para
+            soltarlo). También podés tocar un comensal en cada ítem para asignárselo. Si marcás más de uno, el ítem se divide en partes
             iguales. En Caja → Por cobrar se cobra cada uno por separado.
           </p>
         </div>
@@ -444,7 +464,7 @@ export default function MesaDetallePage() {
           {pendientes.length > 0 && (
             <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200">
               {pendientes.map((p, i) => (
-                <li key={`${p.producto_id}-${p.cortesia ? "c" : "n"}`} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                <li key={`${p.producto_id}-${p.cortesia ? "c" : "n"}-${i}`} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
                   <span className="text-slate-700">
                     {p.nombre}
                     {p.cortesia && (
