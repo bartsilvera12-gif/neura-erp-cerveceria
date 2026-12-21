@@ -7,7 +7,7 @@ import { Loader2, Printer, Search, Trash2 } from "lucide-react";
 import { fetchWithSupabaseSession } from "@/lib/api/fetch-with-supabase-session";
 import { useDialogos } from "@/components/ui/Dialogos";
 import PickerProductos, { type ProductoMesa } from "@/components/mesas/PickerProductos";
-import { tituloCuenta } from "@/lib/mesas/mesas-domain";
+import { tituloCuenta, lineasDeComensal, totalLineas } from "@/lib/mesas/mesas-domain";
 
 /**
  * La cuenta de una mesa: lo pedido por ronda, agregar una ronda nueva,
@@ -26,6 +26,7 @@ import { tituloCuenta } from "@/lib/mesas/mesas-domain";
 type ItemMesa = {
   producto_id: string;
   producto_nombre: string;
+  sku?: string | null;
   cantidad: number;
   precio_venta: number;
   total_linea: number;
@@ -37,6 +38,7 @@ type ItemMesa = {
 };
 type Mesa = {
   cobros_parciales?: Array<{ clave: string }>;
+  comensales_mesa?: string[];
   id: string;
   mesa: string;
   modalidad: string;
@@ -122,6 +124,12 @@ export default function MesaDetallePage() {
     setExtras((prev) => (prev.some((x) => x.toLowerCase() === n.toLowerCase()) ? prev : [...prev, n]));
     setComensalActivo(n);
     setNuevoComensal("");
+    // Se guarda en la mesa para que no se pierda al actualizar la página.
+    void fetchWithSupabaseSession(`/api/mesas/${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accion: "agregar_comensal", nombre: n }),
+    });
   }
 
   /** Asigna una línea ya cargada a uno o varios comensales (compartido = se divide). */
@@ -273,9 +281,11 @@ export default function MesaDetallePage() {
     ...new Set([
       ...mesa.items.flatMap((it) => it.comensales ?? []),
       ...pendientes.flatMap((p) => p.comensales),
+      ...(mesa.comensales_mesa ?? []),
       ...extras,
     ]),
   ];
+  const sinAsignar = mesa.items.filter((it) => (it.comensales ?? []).length === 0);
   const chip = (activo: boolean) =>
     `rounded-full border px-2 py-0.5 text-[11px] font-medium ${
       activo
@@ -321,23 +331,95 @@ export default function MesaDetallePage() {
         </p>
       )}
 
-      {/* Comensales: cada ítem se asigna a uno (o a varios, y se divide) para cobrar por separado */}
+      {/* Consumo por comensal: cada persona con sus productos y su subtotal */}
+      {(comensales.length > 0 || sinAsignar.length > 0) && (
+        <div className="space-y-3">
+          {comensales.map((c) => {
+            const lineas = mesa.items
+              .map((it, i) => ({ it, i }))
+              .filter(({ it }) => (it.comensales ?? []).includes(c));
+            const subtotal = totalLineas(lineasDeComensal(mesa.items.map((x) => ({ ...x, sku: x.sku ?? null })), c));
+            const pend = pendientes.filter((p) => p.comensales.includes(c));
+            return (
+              <div key={c} className="rounded-xl border border-slate-200 bg-white">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
+                  <span className="text-sm font-semibold text-slate-800">{c}</span>
+                  <span className="flex items-center gap-3">
+                    <span className="text-xs text-slate-500">
+                      Subtotal <strong className="tabular-nums text-slate-800">{fmtGs(subtotal)}</strong>
+                    </span>
+                    {!enCaja && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setComensalActivo(c);
+                          setPickerAbierto(true);
+                        }}
+                        className="rounded-lg bg-[#4FAEB2] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#3F8E91]"
+                      >
+                        Agregar producto
+                      </button>
+                    )}
+                  </span>
+                </div>
+                <ul className="divide-y divide-slate-100">
+                  {lineas.map(({ it, i }) => (
+                    <li key={`${c}-${it.id ?? i}`} className="flex items-center justify-between gap-2 px-4 py-1.5 text-sm">
+                      <span className="text-slate-700">
+                        <strong className="tabular-nums">{it.cantidad}×</strong> {it.producto_nombre}
+                        {(it.comensales ?? []).length > 1 && (
+                          <span className="ml-2 text-[11px] text-slate-400">(compartido con {(it.comensales ?? []).length - 1})</span>
+                        )}
+                        {it.cortesia && (
+                          <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                            Regalo / Sin costo
+                          </span>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-3">
+                        <span className="tabular-nums text-slate-600">{fmtGs(it.total_linea)}</span>
+                        {!enCaja && it.ronda === ultimaRonda && (
+                          <button
+                            type="button"
+                            onClick={() => quitar(i)}
+                            title="Quitar de la cuenta"
+                            className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                          </button>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                  {pend.map((p, k) => (
+                    <li key={`p-${k}`} className="px-4 py-1.5 text-sm italic text-slate-400">
+                      {p.cantidad}× {p.nombre} — por mandar a la cocina
+                    </li>
+                  ))}
+                  {lineas.length === 0 && pend.length === 0 && (
+                    <li className="px-4 py-2 text-xs text-slate-400">Todavía no pidió nada.</li>
+                  )}
+                </ul>
+              </div>
+            );
+          })}
+          {sinAsignar.length > 0 && (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-2 text-xs text-slate-500">
+              Sin asignar: {sinAsignar.map((it) => `${it.cantidad}× ${it.producto_nombre}`).join(", ")} ·{" "}
+              <strong className="tabular-nums">{fmtGs(sinAsignar.reduce((a, x) => a + x.total_linea, 0))}</strong>
+            </div>
+          )}
+          <p className="text-right text-sm text-slate-600">
+            Total de la mesa: <strong className="tabular-nums text-slate-900">{fmtGs(mesa.total)}</strong>
+          </p>
+        </div>
+      )}
+
+      {/* Comensales: alta de nombres */}
       {!yaSeCobroAlgo && (
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Comensales</h2>
           <div className="flex flex-wrap items-center gap-2">
-            {comensales.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setComensalActivo(comensalActivo === c ? null : c)}
-                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                  comensalActivo === c ? "bg-[#4FAEB2] text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                }`}
-              >
-                {c}
-              </button>
-            ))}
             <input
               type="text"
               value={nuevoComensal}
@@ -367,9 +449,9 @@ export default function MesaDetallePage() {
             </button>
           </div>
           <p className="mt-2 text-[11px] text-slate-400">
-            Elegí un comensal arriba y lo que cargues de la carta queda a su nombre (tocalo de nuevo para
-            soltarlo). También podés tocar un comensal en cada ítem para asignárselo. Si marcás más de uno, el ítem se divide en partes
-            iguales. En Caja → Por cobrar se cobra cada uno por separado.
+            Cargá el nombre de cada comensal y usá «Agregar producto» dentro de su sección: lo que elijas queda
+            a su nombre. Después mandá lo nuevo a la cocina; las comandas llevan solo lo nuevo. En Caja → Por cobrar
+            se cobra cada comensal por separado o la mesa completa.
           </p>
         </div>
       )}

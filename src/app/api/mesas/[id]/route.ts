@@ -4,7 +4,7 @@ import { successResponse, errorResponse } from "@/lib/api/response";
 import { API_ERRORS } from "@/lib/api/errors";
 import { exigirSucursal, respuestaSucursalNoAsignada } from "@/lib/sucursales/filtro";
 import { guardarItems, leerMesa } from "@/lib/mesas/server/mesas-pg";
-import { asignarComensales, leerCobrosParciales, quitarItem } from "@/lib/mesas/mesas-domain";
+import { asignarComensales, leerCobrosParciales, normalizarComensales, quitarItem } from "@/lib/mesas/mesas-domain";
 import { devolverItem } from "@/lib/mesas/server/stock-mesa";
 import { marcarCanceladoDesdeCaja, marcarEnviadoACaja } from "@/lib/caja/facturacion";
 import { isoLocalPy } from "@/lib/fecha/paraguay";
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest, { params }: Ctx) {
     const r = await leerMesa(ctx.supabase, ctx.auth.empresa_id, exigirSucursal(ctx.auth), id);
     if (!r) return NextResponse.json(errorResponse("Esa mesa no existe."), { status: 404 });
     return NextResponse.json(
-      successResponse({ mesa: { ...r.mesa, cobros_parciales: leerCobrosParciales(r.metadata) } })
+      successResponse({ mesa: { ...r.mesa, cobros_parciales: leerCobrosParciales(r.metadata), comensales_mesa: normalizarComensales(r.brief.comensales) } })
     );
   } catch (err) {
     const rSuc = respuestaSucursalNoAsignada(err);
@@ -99,6 +99,22 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       if (!res.ok) return NextResponse.json(errorResponse(res.error), { status: 400 });
       await guardarItems(sb, auth.empresa_id, id, r.brief, res.items);
       return NextResponse.json(successResponse({ items: res.items }));
+    }
+
+    if (accion === "agregar_comensal") {
+      // Guarda el nombre en la mesa aunque todavía no tenga consumos, para que
+      // no se pierda al actualizar la página.
+      if (r.mesa.facturacion_estado === "pendiente_caja") {
+        return NextResponse.json(errorResponse("La mesa ya está en Caja."), { status: 409 });
+      }
+      const nuevos = normalizarComensales([...normalizarComensales(r.brief.comensales), ...normalizarComensales([body?.nombre])]);
+      const upd = await sb
+        .from("proyectos")
+        .update({ brief_data: { ...r.brief, comensales: nuevos } })
+        .eq("empresa_id", auth.empresa_id)
+        .eq("id", id);
+      if (upd.error) return NextResponse.json(errorResponse(upd.error.message), { status: 400 });
+      return NextResponse.json(successResponse({ comensales: nuevos }));
     }
 
     if (accion === "dividir") {
