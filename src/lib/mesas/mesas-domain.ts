@@ -19,6 +19,8 @@
  */
 
 export type ItemMesa = {
+  /** Identificador propio de ESTA línea (no del producto): dos Amber Ale de rondas distintas tienen ids distintos. */
+  id?: string;
   producto_id: string;
   producto_nombre: string;
   sku: string | null;
@@ -69,7 +71,8 @@ function num(v: unknown): number {
 export function leerItems(raw: unknown): ItemMesa[] {
   if (!Array.isArray(raw)) return [];
   const items: ItemMesa[] = [];
-  for (const r of raw) {
+  for (let pos = 0; pos < raw.length; pos++) {
+    const r = raw[pos];
     if (r == null || typeof r !== "object") continue;
     const o = r as Record<string, unknown>;
     const producto_id = typeof o.producto_id === "string" ? o.producto_id : "";
@@ -77,6 +80,7 @@ export function leerItems(raw: unknown): ItemMesa[] {
     const cantidad = num(o.cantidad);
     const precio = num(o.precio_venta);
     items.push({
+      id: typeof o.id === "string" && o.id !== "" ? o.id : `l${pos}`,
       producto_id,
       producto_nombre: typeof o.producto_nombre === "string" ? o.producto_nombre : "",
       sku: typeof o.sku === "string" ? o.sku : null,
@@ -144,6 +148,7 @@ export function agregarRonda(itemsActuales: ItemMesa[], nuevos: ItemNuevo[]): Re
       return { ok: false, error: `El precio de ${n.producto_nombre || "un producto"} no puede ser negativo.` };
     }
     agregados.push({
+      id: `l-${ronda}-${Date.now().toString(36)}-${agregados.length}-${Math.random().toString(36).slice(2, 8)}`,
       producto_id,
       producto_nombre: typeof n.producto_nombre === "string" ? n.producto_nombre : "",
       sku: typeof n.sku === "string" && n.sku.trim() !== "" ? n.sku.trim() : null,
@@ -164,8 +169,13 @@ export function agregarRonda(itemsActuales: ItemMesa[], nuevos: ItemNuevo[]): Re
 export function asignarComensales(
   items: ItemMesa[],
   indice: number,
-  comensales: unknown
+  comensales: unknown,
+  lineaId?: string
 ): { ok: true; items: ItemMesa[] } | { ok: false; error: string } {
+  if (lineaId) {
+    const k = items.findIndex((it) => it.id === lineaId);
+    if (k >= 0) indice = k;
+  }
   if (!Number.isInteger(indice) || indice < 0 || indice >= items.length) {
     return { ok: false, error: "Esa línea no existe." };
   }

@@ -32,6 +32,7 @@ type ItemMesa = {
   ronda: number;
   observacion?: string | null;
   comensales?: string[];
+  id?: string;
   cortesia?: boolean;
 };
 type Mesa = {
@@ -124,11 +125,17 @@ export default function MesaDetallePage() {
   }
 
   /** Asigna una línea ya cargada a uno o varios comensales (compartido = se divide). */
-  async function asignar(indice: number, comensales: string[]) {
+  async function asignar(indice: number, comensales: string[], lineaId?: string) {
+    // Se refleja al instante SOLO en esa línea (por su id), sin esperar al servidor.
+    setMesa((m) =>
+      m
+        ? { ...m, items: m.items.map((x, k) => ((lineaId ? x.id === lineaId : k === indice) ? { ...x, comensales } : x)) }
+        : m
+    );
     const res = await fetchWithSupabaseSession(`/api/mesas/${id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accion: "asignar_comensales", indice, comensales }),
+      body: JSON.stringify({ accion: "asignar_comensales", indice, comensales, linea_id: lineaId }),
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok || !j?.success) {
@@ -407,7 +414,7 @@ export default function MesaDetallePage() {
                                 key={c}
                                 type="button"
                                 disabled={yaSeCobroAlgo}
-                                onClick={() => asignar(i, alternar(it.comensales ?? [], c))}
+                                onClick={() => asignar(i, alternar(it.comensales ?? [], c), it.id)}
                                 className={chip(activo)}
                               >
                                 {c}

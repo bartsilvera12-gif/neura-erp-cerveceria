@@ -95,7 +95,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
           { status: 409 }
         );
       }
-      const res = asignarComensales(r.mesa.items, Number(body?.indice), body?.comensales);
+      const res = asignarComensales(r.mesa.items, Number(body?.indice), body?.comensales, typeof body?.linea_id === "string" ? body.linea_id : undefined);
       if (!res.ok) return NextResponse.json(errorResponse(res.error), { status: 400 });
       await guardarItems(sb, auth.empresa_id, id, r.brief, res.items);
       return NextResponse.json(successResponse({ items: res.items }));
