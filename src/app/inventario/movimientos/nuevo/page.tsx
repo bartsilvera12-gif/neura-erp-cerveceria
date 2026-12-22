@@ -23,6 +23,7 @@ export default function NuevoMovimientoPage() {
     origen: "ajuste_manual" as OrigenMovimiento,
     motivo: "",
   });
+  const [esPerdida, setEsPerdida] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /**
@@ -107,7 +108,7 @@ export default function NuevoMovimientoPage() {
         cantidad: cantidadNum,
         costo_unitario: parseFloat(form.costo_unitario) || 0,
         origen: form.origen,
-        referencia: motivo || undefined,
+        referencia: form.tipo === "SALIDA" && esPerdida ? `PÉRDIDA/DESPERDICIO · ${motivo}` : motivo || undefined,
         fecha: new Date().toISOString(),
       });
       if (!guardado) {
@@ -175,6 +176,12 @@ export default function NuevoMovimientoPage() {
                 <option value="SALIDA">SALIDA — disminuye stock</option>
                 <option value="AJUSTE">AJUSTE — corrección manual</option>
               </select>
+              {form.tipo === "SALIDA" && (
+                <label className="mt-2 flex items-center gap-2 text-sm text-gray-700">
+                  <input type="checkbox" checked={esPerdida} onChange={(e) => setEsPerdida(e.target.checked)} />
+                  Es pérdida o desperdicio (derrame, espuma, rotura)
+                </label>
+              )}
             </div>
 
             <div>
@@ -206,7 +213,7 @@ export default function NuevoMovimientoPage() {
                 onChange={handleChange}
                 placeholder={form.tipo === "AJUSTE" ? "Ej: -3 o +5" : "Ej: 10"}
                 className={inputClass}
-                step="1"
+                step="any"
                 required
               />
             </div>

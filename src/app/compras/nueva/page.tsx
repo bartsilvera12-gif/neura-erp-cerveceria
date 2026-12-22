@@ -12,6 +12,7 @@ import type { Proveedor } from "@/lib/proveedores/types";
 import type { MetodoValuacion, Producto } from "@/lib/inventario/types";
 
 import { Check } from "lucide-react";
+import { convertirCantidad, familiaUnidad } from "@/lib/unidades/convert";
 
 import {
   errorEmail as validarEmail,
@@ -130,6 +131,7 @@ export default function NuevaCompraPage() {
   const [nl, setNl] = useState({
     producto_id: "",
     cantidad: "",
+    presentacion: "unidad" as string,
     costo_unitario_input: "",
     iva_tipo: "10" as TipoIva,
     precio_venta: "",
@@ -182,8 +184,17 @@ export default function NuevaCompraPage() {
 
   // ── Cálculos de la línea en curso ──────────────────────────────────────────
   const tipoCambioNum = cab.moneda === "USD" ? parseFloat(cab.tipo_cambio) || 0 : 1;
-  const nlCant = parseFloat(nl.cantidad) || 0;
-  const nlCostoInput = parseFloat(nl.costo_unitario_input) || 0;
+  const productoSel = productos.find((p) => p.id === nl.producto_id);
+  // Cerveza a granel: si el producto se mide en litros/ml, se puede comprar por barril.
+  // La cantidad que se guarda es siempre en la unidad del producto (litros del barril
+  // convertidos), y el costo se reparte por unidad, para que el total no cambie.
+  const esVolumen = familiaUnidad(productoSel?.unidad_medida) === "volumen";
+  const barrilLitros = esVolumen && nl.presentacion !== "unidad" ? Number(nl.presentacion) : 0;
+  const litrosPorBarrilEnUnidad = barrilLitros > 0 ? convertirCantidad(barrilLitros, "L", productoSel?.unidad_medida) ?? 0 : 0;
+  const nlCantIngresada = parseFloat(nl.cantidad) || 0;
+  const nlCant = litrosPorBarrilEnUnidad > 0 ? nlCantIngresada * litrosPorBarrilEnUnidad : nlCantIngresada;
+  const nlCostoIngresadoInput = parseFloat(nl.costo_unitario_input) || 0;
+  const nlCostoInput = litrosPorBarrilEnUnidad > 0 ? nlCostoIngresadoInput / litrosPorBarrilEnUnidad : nlCostoIngresadoInput;
   const nlCostoPYG = nlCostoInput * tipoCambioNum;
   const nlPrecio = parseFloat(nl.precio_venta) || 0;
   // IVA incluido: el costo unitario cargado ya contiene el IVA.
@@ -192,7 +203,6 @@ export default function NuevaCompraPage() {
   const nlIva = ivaMonto(nlTotal, nl.iva_tipo);
   const nlSubtotal = nlTotal - nlIva;
   const nlMargen = nlPrecio > 0 && nlCostoPYG > 0 ? ((nlPrecio - nlCostoPYG) / nlPrecio) * 100 : null;
-  const productoSel = productos.find((p) => p.id === nl.producto_id);
   // Solo informativo: para mostrar el aviso "es materia prima". Ya NO condiciona
   // si se puede agregar — el precio de venta es opcional para cualquier producto.
   const esInsumoNoVendible = !!productoSel && productoSel.es_insumo === true && productoSel.es_vendible !== true;
@@ -252,7 +262,7 @@ export default function NuevaCompraPage() {
         margen_venta: nlMargen,
       },
     ]);
-    setNl({ producto_id: "", cantidad: "", costo_unitario_input: "", iva_tipo: "10", precio_venta: "" });
+    setNl({ producto_id: "", cantidad: "", presentacion: "unidad", costo_unitario_input: "", iva_tipo: "10", precio_venta: "" });
     setProductoCreado(null);
   }
 
@@ -662,6 +672,7 @@ export default function NuevaCompraPage() {
                     setNl((prev) => ({
                       ...prev,
                       producto_id: id,
+                      presentacion: "unidad",
                       costo_unitario_input: p ? String(p.costo_promedio) : "",
                       precio_venta: !p || insumoNoVendible ? "" : String(p.precio_venta),
                     }));
@@ -750,14 +761,28 @@ export default function NuevaCompraPage() {
                 )}
               </div>
 
+              {esVolumen && (
+                <div>
+                  <label className={labelSmClass}>Presentación de compra</label>
+                  <select value={nl.presentacion}
+                    onChange={(e) => setNl((p) => ({ ...p, presentacion: e.target.value, costo_unitario_input: "" }))}
+                    className={inputSmClass}>
+                    <option value="unidad">Por {productoSel?.unidad_medida ?? "unidad"} (sin barril)</option>
+                    <option value="20">Barril de 20 litros</option>
+                    <option value="30">Barril de 30 litros</option>
+                    <option value="50">Barril de 50 litros</option>
+                  </select>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className={labelSmClass}>Cantidad <span className="text-red-500">*</span></label>
+                  <label className={labelSmClass}>{barrilLitros > 0 ? "Cantidad de barriles" : "Cantidad"} <span className="text-red-500">*</span></label>
                   <input type="number" value={nl.cantidad} onChange={(e) => setNl((p) => ({ ...p, cantidad: e.target.value }))}
                     placeholder="Ej: 50" className={inputSmClass} min={0} step="any" />
                 </div>
                 <div>
-                  <label className={labelSmClass}>Costo unit. ({cab.moneda === "USD" ? "USD" : "Gs."}) <span className="text-red-500">*</span></label>
+                  <label className={labelSmClass}>{barrilLitros > 0 ? "Costo por barril (" : "Costo unit. ("}{cab.moneda === "USD" ? "USD" : "Gs."}) <span className="text-red-500">*</span></label>
                   <MontoInput value={nl.costo_unitario_input}
                     onChange={(n) => setNl((p) => ({ ...p, costo_unitario_input: String(n) }))}
                     placeholder={cab.moneda === "USD" ? "Ej: 12" : "Ej: 18000"} className={inputSmClass}
@@ -782,6 +807,13 @@ export default function NuevaCompraPage() {
               {esInsumoNoVendible && (
                 <p className="text-xs text-amber-600 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
                   Este producto es materia prima. La compra actualizará stock y costo promedio; el precio de venta no es necesario.
+                </p>
+              )}
+
+              {barrilLitros > 0 && nlCant > 0 && (
+                <p className="text-xs text-sky-700 bg-sky-50 border border-sky-100 rounded-lg px-3 py-2">
+                  {nlCantIngresada} barril(es) de {barrilLitros} L = {nlCantIngresada * barrilLitros} litros al stock
+                  ({nlCant} {productoSel?.unidad_medida}).
                 </p>
               )}
 
