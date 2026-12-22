@@ -103,7 +103,7 @@ export default function MesaDetallePage() {
         (x) =>
           x.producto_id === p.id &&
           x.cortesia === cortesia &&
-          (comensalActivo ? x.comensales.join("|").toLowerCase() === clave : true)
+          x.comensales.join("|").toLowerCase() === clave
       );
       if (i >= 0) {
         const copia = [...prev];
