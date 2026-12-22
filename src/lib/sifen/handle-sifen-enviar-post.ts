@@ -85,10 +85,12 @@ export async function handleSifenEnviarPost(
     return NextResponse.json(errorResponse(MSG_DOC_APROBADO), { status: 409 });
   }
 
-  if (String(feRow.estado_sifen) !== "firmado") {
+  // 'error_envio' = SET no recibió el lote (ej. 0363): se puede reenviar el mismo XML firmado.
+  const estadoEnvio = String(feRow.estado_sifen);
+  if (estadoEnvio !== "firmado" && estadoEnvio !== "error_envio") {
     return NextResponse.json(
       errorResponse(
-        `Solo se puede enviar a SET con estado "firmado". Estado actual: "${feRow.estado_sifen}".`
+        `Solo se puede enviar a SET con estado "firmado" o "error_envio". Estado actual: "${feRow.estado_sifen}".`
       ),
       { status: 409 }
     );
