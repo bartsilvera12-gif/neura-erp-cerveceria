@@ -401,7 +401,7 @@ export function buildOfficialRdeFacturaElectronicaXml(
   const gEmisParts: string[] = [
     "<gEmis>",
     /** Mismo relleno 8 dígitos que en el CDC; si no, SET TEST rechaza 1000. */
-    textEl("dRucEm", dRucEmCdc),
+    textEl("dRucEm", rucEmCuerpo),
     textEl("dDVEmi", dDVEmi),
     textEl("iTipCont", iTipContEmi),
     textEl("dNomEmi", dNomEmi),

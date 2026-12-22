@@ -235,7 +235,7 @@ export function buildOfficialRdeNotaCreditoElectronicaXml(
 
   const gEmisParts: string[] = [
     "<gEmis>",
-    textEl("dRucEm", dRucEmCdc),
+    textEl("dRucEm", rucEmCuerpo),
     textEl("dDVEmi", dDVEmi),
     textEl("iTipCont", iTipContEmi),
     textEl("dNomEmi", dNomEmi),
