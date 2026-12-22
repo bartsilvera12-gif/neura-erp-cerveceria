@@ -71,9 +71,20 @@ function stripXmlDeclaration(xml: string): string {
 }
 
 function construirXmlLoteRloteDe(xmlFirmado: string): string {
-  const inner = stripXmlDeclaration(xmlFirmado);
-  /** `rLoteDE` sin xsi (el `rDE` interior ya trae xmlns e-kuatia). Misma idea que SET.js / ZIP oficial. */
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<rLoteDE>\n${inner}\n</rLoteDE>\n`;
+  let inner = stripXmlDeclaration(xmlFirmado);
+  // Si el XML guardado ya viniera envuelto, quedarse solo con el/los rDE (evita lote anidado).
+  const mLote = /^<rLoteDE\b[^>]*>([\s\S]*)<\/rLoteDE>$/i.exec(inner);
+  if (mLote?.[1]) inner = mLote[1].trim();
+  const cantRde = (inner.match(/<rDE[\s>]/g) ?? []).length;
+  if (cantRde !== 1) {
+    throw new Error(`El lote debe contener un único rDE (se encontraron ${cantRde}).`);
+  }
+  /**
+   * `rLoteDE` sin xsi (el `rDE` interior ya trae xmlns e-kuatia). Sin saltos de línea ni espacios
+   * entre `rLoteDE` y `rDE` (igual que SET.js / ZIP oficial): SET interpreta los nodos de texto
+   * intermedios como contenido distinto y responde 0363 "Lotes con tipos distintos de DE".
+   */
+  return `<?xml version="1.0" encoding="UTF-8"?><rLoteDE>${inner}</rLoteDE>`;
 }
 
 function generarDId(): number {
