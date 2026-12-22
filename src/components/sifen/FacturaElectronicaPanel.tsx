@@ -1024,7 +1024,8 @@ export function FacturaElectronicaPanel({
                 {primaryConsultarLote ? (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={action !== null}
+                    title="Consulta a SET el resultado del lote ya enviado (no reenvía la factura)."
                     onClick={() => void runConsultaLote()}
                     className="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold shadow-sm disabled:opacity-45 disabled:cursor-not-allowed hover:bg-slate-800"
                   >
