@@ -475,8 +475,9 @@ export function FacturaElectronicaPanel({
       const cod = String(rec?.dCodRes ?? "").trim();
       const codSinCerosIni = cod.replace(/^0+/, "") || "";
       const codigoEs0300 = cod === "0300" || codSinCerosIni === "300";
-      const prot =
+      const protRaw =
         rec?.dProtConsLote == null ? "" : String(rec.dProtConsLote).trim();
+      const prot = /^0+$/.test(protRaw) ? "" : protRaw;
       const http2xx =
         rec?.httpStatus != null && rec.httpStatus >= 200 && rec.httpStatus < 300;
 
@@ -891,7 +892,9 @@ export function FacturaElectronicaPanel({
     estado !== "firmado";
 
   const puedeConsultarLote =
-    Boolean(resumen?.sifen_config_activa) && Boolean(fe?.sifen_d_prot_cons_lote?.trim());
+    Boolean(resumen?.sifen_config_activa) &&
+    Boolean(fe?.sifen_d_prot_cons_lote?.trim()) &&
+    !/^0+$/.test(fe?.sifen_d_prot_cons_lote?.trim() ?? "");
 
   const ultimaConsulta = fe?.sifen_ultima_respuesta_consulta_lote ?? null;
 

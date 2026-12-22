@@ -252,7 +252,9 @@ export async function handleSifenEnviarPost(
   const codRecibe = String(resp.dCodRes ?? "").trim();
   const codSinCerosIni = codRecibe.replace(/^0+/, "") || "";
   const codigoEs0300 = codRecibe === "0300" || codSinCerosIni === "300";
-  const protTrim = resp.dProtConsLote == null ? "" : String(resp.dProtConsLote).trim();
+  const protRaw = resp.dProtConsLote == null ? "" : String(resp.dProtConsLote).trim();
+  // Protocolo "0" (o solo ceros) = SET NO recibió el lote (ej. 0363): no hay nada que consultar.
+  const protTrim = /^0+$/.test(protRaw) ? "" : protRaw;
   const http2xx = resp.httpStatus >= 200 && resp.httpStatus < 300;
   const loteAceptadoPorSet =
     resp.loteRecibido ||
