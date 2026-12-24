@@ -117,7 +117,8 @@ export async function handleSifenConsultaLotePost(
   }
 
   const protRaw = feRow.sifen_d_prot_cons_lote == null ? "" : String(feRow.sifen_d_prot_cons_lote).trim();
-  if (!protRaw || !/^[0-9]+$/.test(protRaw)) {
+  // Protocolo "0" = SET nunca recibió el lote: no hay nada que consultar.
+  if (!protRaw || !/^[0-9]+$/.test(protRaw) || /^0+$/.test(protRaw)) {
     const enviarPath = options.soloAmbienteTest ? ".../sifen/enviar-test" : ".../sifen/enviar";
     return NextResponse.json(
       errorResponse(
