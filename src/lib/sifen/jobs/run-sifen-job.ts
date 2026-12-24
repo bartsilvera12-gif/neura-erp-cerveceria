@@ -478,12 +478,7 @@ export async function runSifenJob(job: SifenJobDTO): Promise<void> {
         const recibe = r.data.recibe_lote;
         // Rechazo directo del lote entero (0301 típico): la factura queda en
         // 'error_envio' pero SET ya se pronunció.
-        // También cuenta como "SET no recibió el lote" (ej. 0363) cuando no hay
-        // protocolo real: no hay lote que consultar y la factura quedó en 'error_envio'.
-        const protRecibe = String(recibe?.dProtConsLote ?? "").trim();
-        const loteNoRecibido =
-          !!recibe && recibe.loteRecibido !== true && (protRecibe === "" || /^0+$/.test(protRecibe));
-        if (recibe && (recibe.loteNoEncolado === true || loteNoRecibido)) {
+        if (recibe && recibe.loteNoEncolado === true) {
           const codigos = extraerCodigosDelEnviar(
             recibe,
             r.data.factura_electronica?.error ?? null
