@@ -586,6 +586,8 @@ export function buildOfficialRdeFacturaElectronicaXml(
   let sumIva5 = 0;
   let sumBase10 = 0;
   let sumBase5 = 0;
+  /** Hay al menos un ítem exento (iAfecIVA=3), aunque sume 0 (ej. cortesía a precio 0). */
+  let hayExentos = false;
 
   items.forEach((it, idx) => {
     const tasa = inferirTasaIva(it.subtotal, it.iva);
@@ -621,6 +623,7 @@ export function buildOfficialRdeFacturaElectronicaXml(
       sumBase5 += baseGrav;
     } else {
       sumSubExe += dTotOpeItem;
+      hayExentos = true;
     }
 
     const iAfec = tasa === 0 ? "3" : "1";
@@ -668,7 +671,8 @@ export function buildOfficialRdeFacturaElectronicaXml(
 
   /** Secuencia estricta `tgTotSub` en DE_v150.xsd */
   const totParts: string[] = ["<gTotSub>"];
-  if (sumSubExe > 0) totParts.push(textEl("dSubExe", sumSubExe));
+  /** SET 2352 (ticket #1312): con un ítem exento, dSubExe es obligatorio aunque valga 0. */
+  if (sumSubExe > 0 || hayExentos) totParts.push(textEl("dSubExe", sumSubExe));
   if (sumSub5 > 0) totParts.push(textEl("dSub5", sumSub5));
   if (sumSub10 > 0) totParts.push(textEl("dSub10", sumSub10));
   totParts.push(
