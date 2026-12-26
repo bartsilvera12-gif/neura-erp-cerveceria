@@ -114,8 +114,10 @@ export async function GET(
           ult != null && typeof ult === "object" && "dCodRes" in ult
             ? String((ult as Record<string, unknown>).dCodRes ?? "").trim()
             : "";
-        const prot =
+        const protRaw =
           row.sifen_d_prot_cons_lote == null ? "" : String(row.sifen_d_prot_cons_lote).trim();
+        // Un protocolo "0" (o solo ceros) significa que la SET no recibió el lote: no es válido.
+        const prot = /^0*$/.test(protRaw) ? "" : protRaw;
         const httpSt =
           ult != null && typeof ult === "object" && "httpStatus" in ult
             ? Number((ult as Record<string, unknown>).httpStatus)
