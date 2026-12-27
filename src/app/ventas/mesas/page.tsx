@@ -45,6 +45,7 @@ export default function MesasPage() {
 
   const [mesas, setMesas] = useState<MesaSalon[]>([]);
   const [paraLlevar, setParaLlevar] = useState<MesaSalon[]>([]);
+  const [porCliente, setPorCliente] = useState<MesaSalon[]>([]);
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const [sinCatalogo, setSinCatalogo] = useState(false);
   const [cargando, setCargando] = useState(true);
@@ -63,6 +64,7 @@ export default function MesasPage() {
       setError(null);
       setMesas((j.data?.mesas ?? []) as MesaSalon[]);
       setParaLlevar((j.data?.para_llevar ?? []) as MesaSalon[]);
+      setPorCliente((j.data?.por_cliente ?? []) as MesaSalon[]);
       setResumen((j.data?.resumen ?? null) as Resumen | null);
       setSinCatalogo(j.data?.sin_catalogo === true);
     } catch (e) {
@@ -81,13 +83,17 @@ export default function MesasPage() {
   }, [cargar]);
 
   /** Abrir la cuenta de una mesa del salón: sin preguntar, la mesa ya tiene nombre. */
-  async function abrirCuenta(nombre: string, modalidad: ModalidadMesa = "local") {
+  async function abrirCuenta(
+    nombre: string,
+    modalidad: ModalidadMesa = "local",
+    porCliente = false
+  ) {
     setOcupado(nombre);
     try {
       const res = await fetchWithSupabaseSession("/api/mesas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mesa: nombre, modalidad }),
+        body: JSON.stringify({ mesa: nombre, modalidad, por_cliente: porCliente }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j?.success) {
@@ -110,6 +116,18 @@ export default function MesasPage() {
     });
     if (nombre == null || nombre.trim() === "") return;
     await abrirCuenta(nombre, "carry_out");
+  }
+
+  /** Cuenta a nombre de un cliente: consumo en el local sin mesa. */
+  async function nuevaCuenta() {
+    const nombre = await pedirTexto({
+      titulo: "Nueva cuenta",
+      mensaje: "¿A nombre de quién?",
+      placeholder: "Ej: Juan",
+      confirmar: "Abrir",
+    });
+    if (nombre == null || nombre.trim() === "") return;
+    await abrirCuenta(nombre, "local", true);
   }
 
   async function agregarMesa() {
@@ -216,6 +234,14 @@ export default function MesasPage() {
               Por cobrar
             </Link>
           )}
+          <button
+            type="button"
+            onClick={nuevaCuenta}
+            className="flex items-center gap-1.5 rounded-lg bg-[#4FAEB2] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#3f9ca0] active:scale-95"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden />
+            Nueva cuenta
+          </button>
           <button
             type="button"
             onClick={nuevoParaLlevar}
@@ -355,6 +381,37 @@ export default function MesasPage() {
               <span className="text-xs font-semibold">Agregar mesa</span>
             </button>
           )}
+        </div>
+      )}
+
+      {porCliente.length > 0 && (
+        <div className="space-y-2">
+          <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#2F6F72]">
+            <UtensilsCrossed className="h-3.5 w-3.5" aria-hidden /> Cuentas por cliente
+          </h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {porCliente.map((p) => (
+              <Link
+                key={p.id}
+                href={`/ventas/mesas/${p.cuenta_id}`}
+                className={`rounded-xl border p-4 transition-colors ${colorPorEstado[p.estado]}`}
+              >
+                <span className="text-base font-bold text-slate-900">{p.nombre || "Cliente"}</span>
+                {p.estado === "en_caja" && (
+                  <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                    En caja
+                  </span>
+                )}
+                <div className="mt-2 text-lg font-semibold tabular-nums text-slate-800">
+                  {fmtGs(p.total)}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500">
+                  {p.rondas} {p.rondas === 1 ? "ronda" : "rondas"} · {p.unidades}{" "}
+                  {p.unidades === 1 ? "ítem" : "ítems"} · {desdeHace(p.abierta_at)}
+                </div>
+              </Link>
+            ))}
+          </div>
         </div>
       )}
 

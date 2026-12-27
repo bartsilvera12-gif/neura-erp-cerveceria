@@ -46,6 +46,7 @@ export async function GET(request: Request) {
         // que el cajero necesita leer para saber a quién está cobrando.
         mesa: typeof brief.mesa === "string" && brief.mesa.trim() !== "" ? brief.mesa : null,
         modalidad: typeof brief.modalidad === "string" ? brief.modalidad : "local",
+        por_cliente: brief.por_cliente === true,
         cliente_id: p.cliente_id ? String(p.cliente_id) : null,
         total_estimado: Number(p.monto_vendido) || 0,
         origen: typeof meta.source === "string" ? meta.source : "manual",

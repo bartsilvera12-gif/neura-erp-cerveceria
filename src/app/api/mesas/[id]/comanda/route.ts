@@ -44,6 +44,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
      */
     const modalidad = normalizarModalidad(r.mesa.modalidad);
     const paraLlevar = modalidad !== "local";
+    const porCliente = r.mesa.por_cliente === true;
 
     const ancho = url.searchParams.get("w") === "58" ? 58 : 80;
     const auto = url.searchParams.get("auto") === "1";
@@ -66,7 +67,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const html = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Comanda · ${escapeHtml(tituloCuenta(modalidad, r.mesa.mesa))} · Ronda ${ronda}</title>
+<title>Comanda · ${escapeHtml(tituloCuenta(modalidad, r.mesa.mesa, porCliente))} · Ronda ${ronda}</title>
 <style>
   @page { size: ${ancho}mm auto; margin: 3mm; }
   * { box-sizing: border-box; }
@@ -95,7 +96,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   <section class="paper">
     <div class="banner">${paraLlevar ? escapeHtml(MODALIDAD_MESA_LABEL[modalidad].toUpperCase()) : "COMANDA"}</div>
     <div class="mesa">${
-      paraLlevar
+      paraLlevar || porCliente
         ? escapeHtml(r.mesa.mesa || "SIN NOMBRE")
         : `MESA ${escapeHtml(r.mesa.mesa)}`
     }</div>

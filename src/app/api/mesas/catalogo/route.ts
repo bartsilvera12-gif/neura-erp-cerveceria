@@ -27,11 +27,12 @@ export async function GET(request: NextRequest) {
       listarMesas(ctx.supabase, empresaId, sucursalId),
     ]);
 
-    const { mesas, paraLlevar } = armarSalon(catalogo ?? [], cuentas);
+    const { mesas, paraLlevar, porCliente } = armarSalon(catalogo ?? [], cuentas);
     return NextResponse.json(
       successResponse({
         mesas,
         para_llevar: paraLlevar,
+        por_cliente: porCliente,
         resumen: resumenSalon(mesas),
         sin_catalogo: catalogo === null,
       })

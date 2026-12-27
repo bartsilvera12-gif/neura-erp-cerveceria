@@ -151,7 +151,7 @@ export function comandasDePedido(p: {
         id: `${p.id}:${ronda}`,
         pedido_id: p.id,
         ronda,
-        titulo: tituloCuenta(modalidad, mesa),
+        titulo: tituloCuenta(modalidad, mesa, p.brief.por_cliente === true),
         mesa,
         modalidad,
         fecha: typeof fechaRonda === "string" && fechaRonda ? fechaRonda : p.fechaPedido,

@@ -42,6 +42,7 @@ type Mesa = {
   id: string;
   mesa: string;
   modalidad: string;
+  por_cliente?: boolean;
   rondas: number[];
   total: number;
   items: ItemMesa[];
@@ -227,7 +228,7 @@ export default function MesaDetallePage() {
   async function cerrar() {
     if (!mesa) return;
     const seguir = await confirmar({
-      titulo: `Cerrar ${tituloCuenta(mesa.modalidad, mesa.mesa)}`,
+      titulo: `Cerrar ${tituloCuenta(mesa.modalidad, mesa.mesa, mesa.por_cliente === true)}`,
       mensaje: `Total ${fmtGs(mesa.total)}. Va a Caja para cobrarse; después no se le puede agregar nada más.`,
       confirmar: "Cerrar y mandar a Caja",
     });
@@ -248,7 +249,7 @@ export default function MesaDetallePage() {
       // se queda en el salón y la mesa le aparece al cajero en su pantalla. Ir
       // a cobrar desde acá sacaba al mozo del salón en medio del servicio.
       await avisar({
-        mensaje: `${tituloCuenta(mesa.modalidad, mesa.mesa)} quedó en Caja esperando cobro.`,
+        mensaje: `${tituloCuenta(mesa.modalidad, mesa.mesa, mesa.por_cliente === true)} quedó en Caja esperando cobro.`,
       });
       router.push("/ventas/mesas");
     } finally {
@@ -301,7 +302,7 @@ export default function MesaDetallePage() {
             ← Salón
           </Link>
           <h1 className="mt-1 flex items-center gap-2 text-lg font-semibold tracking-tight text-slate-900">
-            {tituloCuenta(mesa.modalidad, mesa.mesa)}
+            {tituloCuenta(mesa.modalidad, mesa.mesa, mesa.por_cliente === true)}
             {mesa.modalidad !== "local" && (
               // El mozo tiene que ver de un vistazo que esta cuenta se lleva.
               <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-900">

@@ -90,7 +90,7 @@ export default function PorCobrarPage() {
   async function cobrar(m: MesaCobro) {
     if (m.sin_entregar > 0) {
       const seguir = await confirmar({
-        titulo: `Falta entregar en la mesa ${m.mesa}`,
+        titulo: `Falta entregar en ${m.titulo}`,
         mensaje: `Hay ${m.sin_entregar} ${m.sin_entregar === 1 ? "ronda" : "rondas"} que la barra o la cocina no marcaron como entregadas. ¿Cobrar igual?`,
         confirmar: "Cobrar igual",
       });
@@ -101,7 +101,7 @@ export default function PorCobrarPage() {
       return;
     }
     const seguir = await confirmar({
-      titulo: `Cerrar y cobrar la mesa ${m.mesa}`,
+      titulo: `Cerrar y cobrar ${m.titulo}`,
       mensaje: `Total ${fmtGs(m.total)}. La cuenta se cierra y no se le puede agregar nada más.`,
       confirmar: "Cerrar y cobrar",
     });
@@ -137,7 +137,7 @@ export default function PorCobrarPage() {
     try {
       if (m.estado !== "esperando_cobro") {
         const seguir = await confirmar({
-          titulo: `Cerrar la mesa ${m.mesa} para dividir la cuenta`,
+          titulo: `Cerrar ${m.titulo} para dividir la cuenta`,
           mensaje: "La cuenta se cierra y no se le puede agregar nada más.",
           confirmar: "Cerrar y dividir",
         });
@@ -172,7 +172,7 @@ export default function PorCobrarPage() {
   /** La mesa pidió otra vuelta después de pedir la cuenta: vuelve al salón. */
   async function reabrir(m: MesaCobro) {
     const seguir = await confirmar({
-      titulo: `Reabrir la mesa ${m.mesa}`,
+      titulo: `Reabrir ${m.titulo}`,
       mensaje: "Sale de la caja y vuelve al salón con su consumo. Se le pueden agregar rondas de nuevo.",
       confirmar: "Reabrir",
     });

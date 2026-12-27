@@ -15,6 +15,8 @@ export type MesaResumen = {
   id: string;
   mesa: string;
   modalidad: string;
+  /** Cuenta abierta por nombre de cliente (no es una mesa del salón). */
+  por_cliente: boolean;
   abierta_at: string;
   items: ItemMesa[];
   rondas: number[];
@@ -41,6 +43,7 @@ export function filaAMesa(p: FilaProyecto): MesaResumen {
     id: String(p.id),
     mesa: typeof brief.mesa === "string" ? brief.mesa : "",
     modalidad: typeof brief.modalidad === "string" ? brief.modalidad : "local",
+    por_cliente: brief.por_cliente === true,
     abierta_at: String(
       (typeof meta.mesa_abierta_at === "string" && meta.mesa_abierta_at) ||
         p.fecha_ingreso ||

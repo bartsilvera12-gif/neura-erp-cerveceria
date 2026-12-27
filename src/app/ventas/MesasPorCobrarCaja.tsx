@@ -81,7 +81,7 @@ export default function MesasPorCobrarCaja() {
         <p className="mt-0.5 truncate text-xs text-slate-500">
           {mesas
             .slice(0, 4)
-            .map((m) => `Mesa ${m.mesa}`)
+            .map((m) => m.titulo)
             .join(" · ")}
           {mesas.length > 4 ? ` +${mesas.length - 4}` : ""}
         </p>

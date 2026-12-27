@@ -402,9 +402,11 @@ export function normalizarModalidad(raw: unknown): ModalidadMesa {
  * Una mesa es "Mesa 7". Lo que se lleva es "Para llevar · JUAN", porque el
  * nombre es lo único que distingue dos pedidos que esperan juntos en la barra.
  */
-export function tituloCuenta(modalidad: unknown, mesa: string | null): string {
+export function tituloCuenta(modalidad: unknown, mesa: string | null, porCliente = false): string {
   const m = normalizarModalidad(modalidad);
   const nombre = (mesa ?? "").trim();
+  // Cuenta abierta por nombre de cliente (consumo en el local): sin "Mesa" adelante.
+  if (m === "local" && porCliente) return nombre || "Cliente";
   if (m === "local") return nombre ? `Mesa ${nombre}` : "Mesa";
   return nombre ? `${MODALIDAD_MESA_LABEL[m]} · ${nombre}` : MODALIDAD_MESA_LABEL[m];
 }

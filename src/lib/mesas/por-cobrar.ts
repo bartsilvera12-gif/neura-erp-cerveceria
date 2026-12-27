@@ -98,6 +98,7 @@ export function aMesaCobro(entrada: {
   id: string;
   mesa: string;
   modalidad?: string;
+  por_cliente?: boolean;
   total: number;
   rondas: number[];
   items: ItemResumen[];
@@ -144,7 +145,7 @@ export function aMesaCobro(entrada: {
     abierta_at: entrada.abierta_at,
     cerrada_at: esperando ? cerradaAt : null,
     espera_desde: (esperando && cerradaAt) || entrada.abierta_at,
-    titulo: tituloCuenta(entrada.modalidad, entrada.mesa),
+    titulo: tituloCuenta(entrada.modalidad, entrada.mesa, entrada.por_cliente === true),
     sin_entregar: rondasSinEntregar(entrada.rondas, entrada.metadata.rondas_estado),
     resumen: resumenItems(entrada.items),
     comensales: comensalesDeItems(completos),

@@ -27,6 +27,8 @@ export type CuentaAbierta = {
   id: string;
   mesa: string;
   modalidad: string;
+  /** Cuenta abierta por nombre de cliente: no ocupa ninguna mesa del salón. */
+  por_cliente?: boolean;
   total: number;
   rondas: number[];
   items: Array<{ cantidad: number }>;
@@ -84,8 +86,9 @@ function datosDeCuenta(c: CuentaAbierta) {
 export function armarSalon(
   catalogo: MesaCatalogo[],
   cuentas: CuentaAbierta[]
-): { mesas: MesaSalon[]; paraLlevar: MesaSalon[] } {
-  const deMesa = cuentas.filter((c) => (c.modalidad ?? "local") === "local");
+): { mesas: MesaSalon[]; paraLlevar: MesaSalon[]; porCliente: MesaSalon[] } {
+  const deMesa = cuentas.filter((c) => (c.modalidad ?? "local") === "local" && !c.por_cliente);
+  const clientes = cuentas.filter((c) => (c.modalidad ?? "local") === "local" && c.por_cliente);
   const llevar = cuentas.filter((c) => (c.modalidad ?? "local") !== "local");
 
   const porNombre = new Map<string, CuentaAbierta>();
@@ -144,11 +147,20 @@ export function armarSalon(
     ...datosDeCuenta(c),
   }));
 
+  const porCliente: MesaSalon[] = clientes.map((c) => ({
+    id: c.id,
+    nombre: c.mesa,
+    sector: null,
+    orden: 0,
+    fuera_de_catalogo: false,
+    ...datosDeCuenta(c),
+  }));
+
   mesas.sort((a, b) => {
     if (a.orden !== b.orden) return a.orden - b.orden;
     return a.nombre.localeCompare(b.nombre, "es", { numeric: true });
   });
-  return { mesas, paraLlevar };
+  return { mesas, paraLlevar, porCliente };
 }
 
 /** Los números del encabezado del salón. */

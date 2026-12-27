@@ -11,6 +11,7 @@ type PedidoPendiente = {
   /** Mesa o nombre del pedido para llevar, cuando el pedido viene del salón. */
   mesa?: string | null;
   modalidad?: string | null;
+  por_cliente?: boolean;
   total_estimado: number;
   origen: string;
   fecha: string | null;
@@ -34,6 +35,7 @@ function quienEs(p: PedidoPendiente): string {
   if (p.cliente_nombre) return p.cliente_nombre;
   const nombre = (p.mesa ?? "").trim();
   if (!nombre) return "—";
+  if (p.por_cliente && (p.modalidad ?? "local") === "local") return nombre;
   return (p.modalidad ?? "local") === "local" ? `Mesa ${nombre}` : `Para llevar · ${nombre}`;
 }
 

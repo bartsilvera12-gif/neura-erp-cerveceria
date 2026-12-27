@@ -938,7 +938,9 @@ export default function NuevaVentaPage() {
       setErrorVenta("La caja está cerrada. Abrila desde Caja (cierres) para poder cobrar.");
       return;
     }
-    const errComanda = errorComanda(comandaActiva, comanda);
+    // Una cuenta del salón (?pedido_id=) ya mandó sus rondas a la barra/cocina
+    // con su mesa o nombre: al cobrarla no se pide mesa ni nombre otra vez.
+    const errComanda = pedidoId ? null : errorComanda(comandaActiva, comanda);
     if (errComanda) {
       isSubmittingRef.current = false;
       setErrorVenta(errComanda);
@@ -962,7 +964,7 @@ export default function NuevaVentaPage() {
           genera_nota_remision: !!clienteId && generaNotaRemision,
           emitir_factura: tipoDocumento === "factura",
         },
-        comandaParaGuardar(comandaActiva, comanda) ?? undefined,
+        (pedidoId ? null : comandaParaGuardar(comandaActiva, comanda)) ?? undefined,
         {
           entidad_bancaria_id: pagoEntidadId || null,
           entidad_nombre_snapshot: entidades.find((e) => e.id === pagoEntidadId)?.nombre ?? null,
@@ -1000,7 +1002,7 @@ export default function NuevaVentaPage() {
       // "Ticket", saltamos al fallback (imprime ticket + modal post-venta).
       // La comanda se imprime SIEMPRE que se haya pedido, incluso cuando la
       // venta sigue al panel SIFEN: la cocina no espera a la factura.
-      if (comandaActiva) {
+      if (comandaActiva && !pedidoId) {
         try { window.open(`/api/ventas/${v.id}/ticket?mode=comanda&auto=1`, "_blank", "noopener"); } catch {}
       }
 
