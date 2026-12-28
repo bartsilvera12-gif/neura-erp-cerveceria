@@ -231,6 +231,7 @@ export default function MesaDetallePage() {
       titulo: "Motivo de la corrección",
       mensaje: "Escribí por qué se corrige. Queda registrado con tu nombre.",
       minimo: 3,
+      placeholder: "Motivo de la corrección (obligatorio)",
       confirmar: "Seguir",
     });
     if (motivo === null) return;
