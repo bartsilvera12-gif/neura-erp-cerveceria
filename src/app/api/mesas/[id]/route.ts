@@ -200,6 +200,89 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       return NextResponse.json(successResponse({ items: res.items }));
     }
 
+    if (accion === "corregir_item") {
+      // Elimina o baja la cantidad de una línea de CUALQUIER ronda mientras la
+      // cuenta no esté cobrada. Pide motivo, deja quién lo hizo, devuelve el
+      // stock y genera un aviso de anulación para la cocina.
+      if (r.mesa.facturacion_estado === "pendiente_caja") {
+        return NextResponse.json(
+          errorResponse("La mesa ya está en Caja: no se puede cambiar la cuenta."),
+          { status: 409 }
+        );
+      }
+      if (cobrosParciales.length > 0) {
+        return NextResponse.json(
+          errorResponse("Ya se cobró una parte de la mesa: no se puede corregir la cuenta."),
+          { status: 409 }
+        );
+      }
+      const motivo = String(body?.motivo ?? "").trim().slice(0, 200);
+      if (motivo.length < 3) {
+        return NextResponse.json(errorResponse("Escribí el motivo de la corrección."), { status: 400 });
+      }
+      const lineaId = typeof body?.linea_id === "string" ? body.linea_id : "";
+      const indice = lineaId ? r.mesa.items.findIndex((x) => x.id === lineaId) : Number(body?.indice);
+      if (!Number.isInteger(indice) || indice < 0 || indice >= r.mesa.items.length) {
+        return NextResponse.json(errorResponse("Esa línea no existe."), { status: 400 });
+      }
+      const item = r.mesa.items[indice];
+      const nueva = body?.cantidad == null ? 0 : Number(body.cantidad);
+      if (!Number.isFinite(nueva) || nueva < 0 || nueva >= item.cantidad) {
+        return NextResponse.json(
+          errorResponse("La cantidad nueva tiene que ser menor a la actual (0 para eliminar la línea)."),
+          { status: 400 }
+        );
+      }
+      const quitada = item.cantidad - nueva;
+      const items =
+        nueva === 0
+          ? r.mesa.items.filter((_, i) => i !== indice)
+          : r.mesa.items.map((x, i) =>
+              i === indice ? { ...x, cantidad: nueva, total_linea: x.cortesia ? 0 : nueva * x.precio_venta } : x
+            );
+      const firma = firmaDeUsuario(auth);
+      if (r.metadata.stock_descontado_en_mesa === true) {
+        await devolverItem(sb, {
+          empresaId: auth.empresa_id,
+          sucursalId,
+          mesa: r.mesa.mesa,
+          mesaId: id,
+          item: { ...item, cantidad: quitada },
+          createdBy: auth.usuarioCatalogId ?? null,
+          usuarioNombre: firma,
+        });
+      }
+      await guardarItems(sb, auth.empresa_id, id, r.brief, items);
+      const previas = Array.isArray(r.metadata.correcciones_ronda) ? (r.metadata.correcciones_ronda as unknown[]) : [];
+      const numero = previas.length + 1;
+      const ahora = isoLocalPy(new Date());
+      const upd = await sb
+        .from("proyectos")
+        .update({
+          metadata: {
+            ...r.metadata,
+            correcciones_ronda: [
+              ...previas,
+              {
+                n: numero,
+                fecha: ahora,
+                usuario: firma,
+                ronda: item.ronda,
+                producto: item.producto_nombre,
+                cantidad_anterior: item.cantidad,
+                cantidad_nueva: nueva,
+                cantidad_anulada: quitada,
+                motivo,
+              },
+            ],
+          },
+        })
+        .eq("empresa_id", auth.empresa_id)
+        .eq("id", id);
+      if (upd.error) return NextResponse.json(errorResponse(upd.error.message), { status: 400 });
+      return NextResponse.json(successResponse({ items, anulacion: numero }));
+    }
+
     return NextResponse.json(errorResponse("Acción desconocida."), { status: 400 });
   } catch (err) {
     const rSuc = respuestaSucursalNoAsignada(err);

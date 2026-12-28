@@ -50,8 +50,28 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const auto = url.searchParams.get("auto") === "1";
     const fontPx = ancho === 58 ? 11 : 12;
 
+    // Aviso de ANULACIÓN: ?anulacion=N imprime la corrección N de la cuenta.
+    const nAnul = Number(url.searchParams.get("anulacion"));
+    const correcciones = Array.isArray(r.metadata.correcciones_ronda)
+      ? (r.metadata.correcciones_ronda as Array<Record<string, unknown>>)
+      : [];
+    const anul = Number.isInteger(nAnul) && nAnul > 0 ? correcciones.find((c) => Number(c.n) === nAnul) : undefined;
+    const filaAnul = anul
+      ? `<tr>
+                 <td class="qty"><strong>${escapeHtml(String(anul.cantidad_anulada ?? ""))}×</strong></td>
+                 <td class="name"><strong>${escapeHtml(String(anul.producto ?? ""))}</strong>
+                   <div class="obs-item">Ronda ${escapeHtml(String(anul.ronda ?? ""))}${
+                     Number(anul.cantidad_nueva) > 0 ? ` · quedan ${escapeHtml(String(anul.cantidad_nueva))}` : ""
+                   }</div>
+                   <div class="obs-item">Motivo: ${escapeHtml(String(anul.motivo ?? ""))}</div>
+                   <div class="obs-item">Por: ${escapeHtml(String(anul.usuario ?? ""))}</div></td>
+               </tr>`
+      : "";
+
     const filas =
-      items.length === 0
+      anul
+        ? filaAnul
+        : items.length === 0
         ? `<tr><td class="vacio">Esta ronda no tiene productos.</td></tr>`
         : items
             .map(
@@ -94,13 +114,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     <a href="?ronda=${ronda}&w=${ancho === 80 ? 58 : 80}">Cambiar a ${ancho === 80 ? 58 : 80}mm</a>
   </div>
   <section class="paper">
-    <div class="banner">${paraLlevar ? escapeHtml(MODALIDAD_MESA_LABEL[modalidad].toUpperCase()) : "COMANDA"}</div>
+    <div class="banner">${anul ? "ANULACIÓN" : paraLlevar ? escapeHtml(MODALIDAD_MESA_LABEL[modalidad].toUpperCase()) : "COMANDA"}</div>
     <div class="mesa">${
       paraLlevar || porCliente
         ? escapeHtml(r.mesa.mesa || "SIN NOMBRE")
         : `MESA ${escapeHtml(r.mesa.mesa)}`
     }</div>
-    <div class="sub">Ronda ${ronda} · ${escapeHtml(fechaHoraPy(new Date()))}</div>
+    <div class="sub">${anul ? "NO PREPARAR / CANCELAR" : `Ronda ${ronda}`} ·${escapeHtml(fechaHoraPy(new Date()))}</div>
     <hr>
     <table><tbody>${filas}</tbody></table>
     ${r.mesa.observacion ? `<hr><div class="pie">${escapeHtml(r.mesa.observacion)}</div>` : ""}

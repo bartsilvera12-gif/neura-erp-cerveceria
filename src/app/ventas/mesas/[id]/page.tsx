@@ -55,7 +55,7 @@ export default function MesaDetallePage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
   const id = String(params?.id ?? "");
-  const { avisar, confirmar } = useDialogos();
+  const { avisar, confirmar, pedirTexto } = useDialogos();
 
   const [mesa, setMesa] = useState<Mesa | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -211,17 +211,52 @@ export default function MesaDetallePage() {
     }
   }
 
+  /** Elimina o baja la cantidad de una línea de cualquier ronda: pide cantidad, motivo y confirmación. */
   async function quitar(indice: number) {
+    const it = mesa?.items[indice];
+    if (!it) return;
+    const txt = await pedirTexto({
+      titulo: `Corregir ${it.producto_nombre} (ronda ${it.ronda})`,
+      mensaje: `Hoy hay ${it.cantidad}. ¿Cuántas quedan? Escribí 0 para eliminar la línea.`,
+      valorInicial: "0",
+      confirmar: "Seguir",
+    });
+    if (txt === null) return;
+    const nueva = Number(txt.replace(",", "."));
+    if (!Number.isFinite(nueva) || nueva < 0 || nueva >= it.cantidad) {
+      await avisar({ mensaje: `La cantidad tiene que ser menor a ${it.cantidad} (0 para eliminar).`, tono: "peligro" });
+      return;
+    }
+    const motivo = await pedirTexto({
+      titulo: "Motivo de la corrección",
+      mensaje: "Escribí por qué se corrige. Queda registrado con tu nombre.",
+      minimo: 3,
+      confirmar: "Seguir",
+    });
+    if (motivo === null) return;
+    const seguro = await confirmar({
+      titulo: "Confirmar corrección",
+      mensaje:
+        nueva === 0
+          ? `Se elimina ${it.cantidad}× ${it.producto_nombre} de la ronda ${it.ronda}, se devuelve el stock y se imprime un aviso de anulación para la cocina.`
+          : `${it.producto_nombre} de la ronda ${it.ronda} pasa de ${it.cantidad} a ${nueva}. Se devuelve el stock y se imprime un aviso de anulación para la cocina.`,
+      confirmar: "Corregir",
+      tono: "peligro",
+    });
+    if (!seguro) return;
     const res = await fetchWithSupabaseSession(`/api/mesas/${id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accion: "quitar_item", indice }),
+      body: JSON.stringify({ accion: "corregir_item", linea_id: it.id, indice, cantidad: nueva, motivo }),
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok || !j?.success) {
       await avisar({ mensaje: j?.error ?? "No se pudo quitar.", tono: "peligro" });
       return;
     }
+    try {
+      window.open(`/api/mesas/${id}/comanda?anulacion=${j.data.anulacion}&auto=1`, "_blank", "noopener");
+    } catch { /* bloqueador de pop-ups */ }
     await cargar();
   }
 
@@ -276,7 +311,6 @@ export default function MesaDetallePage() {
   }
 
   const enCaja = mesa.facturacion_estado === "pendiente_caja";
-  const ultimaRonda = mesa.rondas.length > 0 ? mesa.rondas[mesa.rondas.length - 1] : 0;
   const yaSeCobroAlgo = (mesa.cobros_parciales ?? []).length > 0;
   const comensales = [
     ...new Set([
@@ -379,7 +413,7 @@ export default function MesaDetallePage() {
                       </span>
                       <span className="flex items-center gap-3">
                         <span className="tabular-nums text-slate-600">{fmtGs(it.total_linea)}</span>
-                        {!enCaja && it.ronda === ultimaRonda && (
+                        {!enCaja && !yaSeCobroAlgo && (
                           <button
                             type="button"
                             onClick={() => quitar(i)}
@@ -509,7 +543,7 @@ export default function MesaDetallePage() {
                     </span>
                     <span className="flex items-center gap-3">
                       <span className="tabular-nums text-slate-600">{fmtGs(it.total_linea)}</span>
-                      {!enCaja && nro === ultimaRonda && (
+                      {!enCaja && !yaSeCobroAlgo && (
                         <button
                           type="button"
                           onClick={() => quitar(i)}

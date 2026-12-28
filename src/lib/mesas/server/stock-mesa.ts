@@ -147,8 +147,8 @@ async function escribirSalidas(
 /**
  * Devuelve al stock lo que consumía una línea que se saca de la cuenta.
  *
- * Sólo se puede sacar algo de la última ronda (lo impone `mesas-domain`), así
- * que lo que vuelve es lo que todavía no se preparó.
+ * Se puede corregir cualquier ronda (con motivo y aviso de anulación a la
+ * cocina). Si lo anulado ya se había preparado, el cliente decide con ese motivo.
  */
 export async function devolverItem(
   sb: AppSupabaseClient,
