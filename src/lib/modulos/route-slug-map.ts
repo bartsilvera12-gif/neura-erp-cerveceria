@@ -11,6 +11,7 @@ const SIDEBAR_SLUG_HREF_ORDER: { slug: string; href: string }[] = [
   { slug: "conversaciones-finalizadas", href: "/dashboard/conversaciones-finalizadas" },
   { slug: "monitoreo", href: "/dashboard/monitoreo" },
   { slug: "mesas", href: "/ventas/mesas" },
+  { slug: "caja", href: "/caja" },
   { slug: "ventas", href: "/ventas" },
   { slug: "presupuestos", href: "/presupuestos" },
   { slug: "proyectos", href: "/dashboard/proyectos" },

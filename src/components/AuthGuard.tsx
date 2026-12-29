@@ -136,6 +136,20 @@ function AuthGuardInner({ children }: { children: React.ReactNode }) {
       !access.superAdmin &&
       !isModuleSlugGranted(slug, access.slugs, access.inactiveSlugs, { strict: access.strict })
     ) {
+      // Entrada al sistema ("/") sin módulo dashboard: mandar a la primera pantalla permitida
+      // en vez de mostrar el bloqueo.
+      if (pathname === "/" && slug === "dashboard") {
+        const dest = firstAccessibleHref(access.slugs, {
+          superAdmin: false,
+          inactiveSlugs: access.inactiveSlugs,
+          strict: access.strict,
+        });
+        if (dest && dest !== "/" && dest !== "/login") {
+          setBlockedSlug(null);
+          router.replace(dest);
+          return;
+        }
+      }
       setBlockedSlug(slug);
       return;
     }
